@@ -17,7 +17,9 @@ export function cssVar(name: string): string {
  *  dashboard berhenti, cukup tampilkan nol. */
 export function fmt(v: number | undefined | null, d = 1): string {
   if (typeof v !== "number" || !isFinite(v)) return (0).toFixed(d);
-  return v.toFixed(d);
+  const s = v.toFixed(d);
+  // -0.0 (nilai negatif yang sangat kecil) tampil tanpa tanda minus
+  return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s;
 }
 
 /**

@@ -142,5 +142,29 @@ export type ServerMsg =
   | { type: "state"; robots: Record<string, PublicRobotState> }
   | { type: "status"; robotId: RobotId; connected: boolean }
   | { type: "estop"; active: boolean }
-  | { type: "pong"; ts: number }
-  | { type: "broker"; connected: boolean };
+  | { type: "pong"; ts: number; echo?: number }
+  | { type: "broker"; connected: boolean }
+  | HelloAckMsg;
+
+/** Balasan handshake dari backend (2026-11-24). Backend lama tidak mengirimnya. */
+export interface HelloAckMsg {
+  type: "hello_ack";
+  server: string;
+  version: string;
+  ts: number;
+  echo?: number;
+  broker: boolean;
+  robotsOnline: number;
+  robotsTotal: number;
+  watchdogMs: number;
+}
+
+/** Langkah handshake web <-> server <-> broker <-> master board <-> kit. */
+export interface HandshakeInfo {
+  wsOpenAt: number; // 0 = belum
+  helloAt: number;
+  ack: HelloAckMsg | null;
+  ackAt: number;
+  snapshotAt: number;
+  rttMs: number | null;
+}

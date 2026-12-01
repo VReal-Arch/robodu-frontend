@@ -4,6 +4,7 @@ import { useStore } from "@/store/store";
 import { ROBOTS, robotsByFamily, getRobot } from "@/lib/robots";
 import { RobotId } from "@/lib/types";
 import Icon from "@/components/Icon";
+import HandshakePanel from "@/components/HandshakePanel";
 
 export default function SettingsPage() {
   const controls = useStore((s) => s.controls);
@@ -91,6 +92,10 @@ export default function SettingsPage() {
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="mt-18">
+        <HandshakePanel />
       </div>
     </div>
   );

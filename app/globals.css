@@ -203,7 +203,7 @@ a{color:inherit;text-decoration:none}
 .sensor-name{width:90px;flex-shrink:0}
 .sensor-track{flex:1;height:6px;background:var(--border);overflow:hidden}
 .sensor-fill{height:100%;background:var(--teal);transition:width .6s ease}
-.sensor-val{font-family:var(--font-mono);font-size:11px;color:var(--t2);width:36px;text-align:right;flex-shrink:0}
+.sensor-val{white-space:nowrap;min-width:72px;font-family:var(--font-mono);font-size:11px;color:var(--t2);width:36px;text-align:right;flex-shrink:0}
 
 /* ---------- MODE SELECTOR (segmented tabs) ---------- */
 .mode-selector{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;background:var(--bg);border:1px solid var(--border);padding:0}
@@ -456,3 +456,48 @@ html.dark .guide-warn{background:rgba(255,167,38,.12);color:#FFCC80;border-color
 .topnav::-webkit-scrollbar{display:none}
 .topbar-actions{flex-shrink:0}
 @media(min-width:1024px) and (max-width:1279px){.topbar{gap:16px;padding:0 20px}.topnav-link{padding:0 10px;font-size:12px;letter-spacing:.06em}}
+
+/* ---------- DIGITAL TWIN, SENSOR, HANDSHAKE (2026-11-24) ---------- */
+.twin-wrap{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:18px;align-items:start}
+.twin-card .twin-mode{grid-template-columns:1fr 1fr}
+.twin-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:10px;margin-bottom:14px}
+.twin-card .twin-view{grid-template-columns:1fr 1fr}
+.twin-3d{position:relative;width:100%;aspect-ratio:16/10;min-height:300px;background:radial-gradient(120% 90% at 50% 18%,var(--surface) 0,var(--bg) 70%);border:1px solid var(--border);overflow:hidden;touch-action:none}
+.twin-3d-canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;cursor:grab}
+.twin-3d-canvas:active{cursor:grabbing}
+.twin-3d-hud{position:absolute;top:10px;left:12px;font-family:var(--font-mono);font-size:12px;color:var(--t2);pointer-events:none}
+.twin-3d-tools{position:absolute;top:8px;right:8px;display:flex;gap:6px}
+.twin-3d-btn{padding:6px 10px;border:1px solid var(--border);background:var(--surface);color:var(--t2);font-family:inherit;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;transition:color .15s,background .15s}
+.twin-3d-btn:hover{color:var(--t1)}
+.twin-3d-btn.on{background:var(--teal);border-color:var(--teal);color:#fff}
+.twin-3d-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--t2)}
+.twin-3d-hint{position:absolute;bottom:8px;right:12px;font-size:11px;color:var(--t3);pointer-events:none}
+.twin-fail{color:var(--warn)}
+.twin-svg{display:block;width:100%;height:auto;background:var(--bg);border:1px solid var(--border)}
+.twin-tag{font-size:11px;fill:var(--t2);font-family:var(--font-body);letter-spacing:.06em;text-transform:uppercase}
+.twin-mono{font-size:12px;fill:var(--t2);font-family:var(--font-mono)}
+.twin-note{font-size:13px;line-height:1.5;color:var(--t2);margin:12px 0 0}
+.twin-sim-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.twin-sim-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.twin-sim-grid label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--t2)}
+.twin-sim-grid input{width:100%;min-width:0;padding:8px 10px;border:1px solid var(--border);background:var(--surface);color:var(--t1);font-family:var(--font-mono);font-size:13px}
+.sensor-table{display:flex;flex-direction:column}
+.sensor-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.3fr) max-content;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--t1);align-items:center}
+.sensor-row small{display:block;font-size:11px;color:var(--t2);margin-top:2px}
+.sensor-head{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--t2);padding-top:0}
+.sensor-src{color:var(--t2);font-size:12px}
+.sensor-row .num{text-align:right}
+.sensor-val{white-space:nowrap;min-width:72px;font-family:var(--font-mono);font-weight:600;font-variant-numeric:tabular-nums}
+.hs-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.hs-step{display:grid;grid-template-columns:14px minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}
+.hs-dot{width:10px;height:10px;margin-top:5px;border:2px solid var(--muted);background:transparent}
+.hs-ok .hs-dot{background:var(--teal);border-color:var(--teal)}
+.hs-bad .hs-dot{background:var(--danger);border-color:var(--danger)}
+.hs-info .hs-dot{background:var(--warn);border-color:var(--warn)}
+.hs-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;font-size:13px;color:var(--t1)}
+.hs-arah{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--t2)}
+.hs-detail{font-size:12px;color:var(--t2);margin-top:2px;font-family:var(--font-mono);overflow-wrap:anywhere}
+.hs-foot{display:flex;justify-content:space-between;padding-top:10px;font-size:13px;color:var(--t2)}
+.hs-foot b{color:var(--t1);font-family:var(--font-mono)}
+@media(max-width:1100px){.twin-wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.twin-sim-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sensor-row{grid-template-columns:minmax(0,1fr) max-content}.sensor-row .sensor-src{display:none}}

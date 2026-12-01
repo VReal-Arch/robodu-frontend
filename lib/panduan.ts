@@ -38,7 +38,7 @@ export interface Masalah {
   solusi: string;
 }
 
-export const ALUR = ["Trainer kit (slave)", "Master Board", "WiFi", "Server", "robodu.id"];
+export const ALUR = ["Trainer kit (slave)", "ESP-NOW", "Master Board", "WiFi", "Server", "robodu.id"];
 
 export const SLOT_JST: SlotJst[] = [
   { jst: 1, kit: "Ball & Beam", icon: "⚪", alamat: "0x10", id: "ball_beam_N" },
@@ -49,7 +49,7 @@ export const SLOT_JST: SlotJst[] = [
 ];
 
 export const PERSIAPAN: string[] = [
-  "Master Board, kabel JST untuk tiap trainer kit, dan catu daya masing-masing kit.",
+  "Master Board dan catu daya masing-masing trainer kit. Tidak ada kabel data: kit terhubung ke Master Board tanpa kabel (ESP-NOW).",
   "Catu daya Master Board yang stabil dan cukup kuat. Jangan hanya mengandalkan port USB laptop saat kit ikut tersambung.",
   "Jaringan WiFi 2,4 GHz yang terhubung ke internet. ESP32 tidak bisa memakai WiFi 5 GHz.",
   "Laptop atau HP dengan browser untuk membuka robodu.id.",
@@ -58,21 +58,25 @@ export const PERSIAPAN: string[] = [
 
 export const KONEKSI_KABEL: Langkah[] = [
   {
-    judul: "Matikan semua daya",
-    isi: "Cabut catu daya Master Board dan semua trainer kit sebelum memasang atau mencabut kabel JST.",
+    judul: "Nyalakan Master Board",
+    isi: "Tunggu sampai Master Board tersambung ke WiFi. Kit memakai kanal WiFi yang sama dengan router tempat Master Board tersambung.",
   },
   {
-    judul: "Colok kabel JST sesuai slot",
-    isi: "Setiap kit punya slot JST sendiri di Master Board (lihat tabel). Kit yang dicolok ke slot yang salah tidak akan terbaca.",
-    catatan: "Slot boleh dibiarkan kosong. Kit yang tidak tercolok tetap tampil di dashboard dengan status fault.",
+    judul: "Nyalakan trainer kit",
+    isi: "Kit mencari Master Board sendiri tanpa kabel (ESP-NOW) dan biasanya tersambung dalam 1–3 detik. Urutan menyalakan bebas.",
+    catatan: "Kit yang tidak menyala tetap tampil di dashboard dengan status fault.",
   },
   {
-    judul: "Nyalakan trainer kit dulu, lalu Master Board",
-    isi: "Dengan urutan ini Master Board langsung menemukan semua kit saat memindai slot JST ketika menyala.",
+    judul: "Pastikan ID kit sesuai Master Board",
+    isi: "Setiap kit punya ID robot (lihat tabel). ID di firmware kit harus sama dengan ID slot di Master Board, misalnya kit Rotary unit 1 bernama rot_pend_1.",
   },
   {
     judul: "Satu Master Board untuk satu set kit",
     isi: "Ada 3 Master Board. Master Board 1 memegang unit 1 dari tiap kit, Master Board 2 unit 2, dan Master Board 3 unit 3.",
+  },
+  {
+    judul: "Jaga jarak dan kanal",
+    isi: "Letakkan kit dan Master Board di ruangan yang sama. Kalau bisa, kunci kanal WiFi router supaya tidak berpindah sendiri.",
   },
 ];
 
@@ -258,8 +262,8 @@ export const PENGAMAN: { judul: string; isi: string }[] = [
     isi: "Kalau WiFi Master Board putus, koneksi ke server hilang, atau server tidak menerima data selama 6 detik, kit yang sedang berjalan dihentikan otomatis.",
   },
   {
-    judul: "Kabel JST lepas = kit berhenti",
-    isi: "Trainer kit menghentikan motornya sendiri kalau tidak mendengar Master Board selama 2 detik.",
+    judul: "Kit tidak mendengar Master Board = kit berhenti",
+    isi: "Trainer kit menghentikan motornya sendiri kalau tidak mendengar Master Board selama 2 detik, lalu mencari Master Board lagi.",
   },
   {
     judul: "Start tetap harus ditekan ulang",
@@ -274,7 +278,7 @@ export const STATUS_KIT: { label: string; warna: "teal" | "warn" | "red"; arti: 
   { label: "idle", warna: "teal", arti: "Kit tersambung, motor diam, siap di-Start." },
   { label: "homing", warna: "warn", arti: "Kit sedang mencari posisi nol." },
   { label: "balancing", warna: "teal", arti: "Kit sedang berjalan." },
-  { label: "fault", warna: "red", arti: "Kit berhenti karena gangguan: sensor, batas sudut, kabel JST, atau slot kosong. Periksa alat lalu tekan Start atau Stop." },
+  { label: "fault", warna: "red", arti: "Kit berhenti karena gangguan: sensor, batas sudut, kit tidak terdengar, atau kit belum menyala. Periksa alat lalu tekan Start atau Stop." },
 ];
 
 export const TUNING: string[] = [
@@ -294,8 +298,8 @@ export const MASALAH: Masalah[] = [
   },
   {
     gejala: "Satu kit selalu fault, kit lain normal",
-    penyebab: "Kabel JST kit itu lepas, dicolok ke slot yang salah, atau kit belum dinyalakan.",
-    solusi: "Matikan daya, periksa kabel dan nomor slot JST, nyalakan kit, lalu nyalakan ulang Master Board.",
+    penyebab: "Kit belum menyala, ID robot di firmware kit tidak sama dengan slot Master Board, kunci ESP-NOW berbeda, atau kit terlalu jauh.",
+    solusi: "Nyalakan kit dan lihat Serial Monitor-nya: harus muncul \"[espnow] master ... ditemukan\". Kalau tidak, periksa ESPNOW_ROBOT_ID dan kunci di firmware kit.",
   },
   {
     gejala: "Status sering berganti ke Menyambung…",

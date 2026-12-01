@@ -18,7 +18,11 @@ const DT = 0.05;
  */
 export default function WsProvider() {
   useEffect(() => {
-    wsClient.onConnectionChange((c) => useStore.getState().setWsConnected(c));
+    wsClient.onConnectionChange((c) => {
+      useStore.getState().hsOpen(c);
+      useStore.getState().setWsConnected(c);
+    });
+    wsClient.onHelloSent((ts) => useStore.getState().hsHello(ts));
     wsClient.onMessage((m) => {
       const st = useStore.getState();
       if (m.type === "telemetry") {
@@ -26,7 +30,12 @@ export default function WsProvider() {
         st.applyTelemetryState(m.robotId, m.state === "balancing");
         st.applyHoming(m.robotId, homingFromTelemetry(m));
       } else if (m.type === "state") {
+        st.hsSnapshot();
         st.applyServerState(m.robots);
+      } else if (m.type === "hello_ack") {
+        st.hsAck(m);
+      } else if (m.type === "pong") {
+        if (typeof m.echo === "number") st.hsRtt(Date.now() - m.echo);
       } else if (m.type === "status") {
         st.applyStatus(m.robotId, m.connected);
       } else if (m.type === "estop") {

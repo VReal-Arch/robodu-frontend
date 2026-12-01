@@ -12,7 +12,7 @@ import Icon from "@/components/Icon";
 
 const BAGIAN = [
   { id: "persiapan", label: "Persiapan" },
-  { id: "kabel", label: "Koneksi Kabel" },
+  { id: "kabel", label: "Koneksi Kit" },
   { id: "wifi", label: "Setup WiFi" },
   { id: "web", label: "Di robodu.id" },
   { id: "kit", label: "Per Kit" },
@@ -102,13 +102,13 @@ export default function PanduanPage() {
         </div>
       </Bagian>
 
-      <Bagian id="kabel" no={2} judul="Koneksi Kabel" sub="Menyambungkan trainer kit ke Master Board lewat kabel JST.">
+      <Bagian id="kabel" no={2} judul="Koneksi Kit" sub="Trainer kit tersambung ke Master Board tanpa kabel (ESP-NOW).">
         <div className="guide-grid">
           <div className="card">
             <DaftarLangkah items={KONEKSI_KABEL} />
           </div>
           <div className="card">
-            <div className="card-title">Slot JST Master Board</div>
+            <div className="card-title">Slot Master Board</div>
             <div className="guide-table-wrap">
               <table className="guide-table">
                 <thead>
@@ -121,7 +121,7 @@ export default function PanduanPage() {
                 <tbody>
                   {SLOT_JST.map((s) => (
                     <tr key={s.jst}>
-                      <td><span className="guide-pill">JST-{s.jst}</span></td>
+                      <td><span className="guide-pill">Slot {s.jst}</span></td>
                       <td>{s.icon} {s.kit}</td>
                       <td><code>{s.id}</code></td>
                     </tr>

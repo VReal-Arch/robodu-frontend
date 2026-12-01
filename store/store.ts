@@ -5,6 +5,8 @@ import {
   CommandMsg,
   ControlState,
   Gait,
+  HandshakeInfo,
+  HelloAckMsg,
   HomingInfo,
   InputMode,
   LogEntry,
@@ -24,6 +26,8 @@ import { wsClient } from "@/lib/wsClient";
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 let modalSeq = 1;
+
+const HS_NOL: HandshakeInfo = { wsOpenAt: 0, helloAt: 0, ack: null, ackAt: 0, snapshotAt: 0, rttMs: null };
 
 /** Per robot: has the master reacted to the last homing request yet? */
 const homingSeen: Record<RobotId, boolean> = {};
@@ -46,6 +50,8 @@ interface State {
   chartMode: ChartMode;
   estop: boolean;
   wsConnected: boolean;
+  // handshake web <-> server (lihat HandshakePanel)
+  handshake: HandshakeInfo;
   // false = server tersambung ke dashboard tapi kehilangan broker MQTT
   brokerConnected: boolean;
   // robot yang tadinya dihubungkan pengguna lalu putus SENDIRI (watchdog
@@ -97,6 +103,11 @@ interface State {
   applyEstop: (active: boolean) => void;
   applyBroker: (connected: boolean) => void;
   applyHoming: (id: RobotId, info: HomingInfo) => void;
+  hsOpen: (open: boolean) => void;
+  hsHello: (ts: number) => void;
+  hsAck: (m: HelloAckMsg) => void;
+  hsSnapshot: () => void;
+  hsRtt: (ms: number) => void;
 
   startHoming: (id: RobotId) => void;
   cancelHoming: (id: RobotId) => void;
@@ -123,6 +134,7 @@ export const useStore = create<State>((set, get) => ({
   chartMode: "combined",
   estop: false,
   wsConnected: false,
+  handshake: { ...HS_NOL },
   brokerConnected: true,
   autoDropped: {} as Record<RobotId, boolean>,
   gamepadConnected: false,
@@ -327,6 +339,27 @@ export const useStore = create<State>((set, get) => ({
     set({ brokerConnected: connected });
     get().addLog(connected ? "Server tersambung lagi ke broker MQTT" : "Server kehilangan broker MQTT");
   },
+
+  hsOpen: (open) => set({ handshake: { ...HS_NOL, wsOpenAt: open ? Date.now() : 0 } }),
+  hsHello: (ts) => set((s) => ({ handshake: { ...s.handshake, helloAt: ts } })),
+  hsAck: (m) => {
+    const now = Date.now();
+    set((s) => ({
+      handshake: {
+        ...s.handshake,
+        ack: m,
+        ackAt: now,
+        rttMs: typeof m.echo === "number" ? now - m.echo : s.handshake.rttMs,
+      },
+      brokerConnected: m.broker,
+    }));
+    get().addLog(`Handshake OK: ${m.server} ${m.version}, ${m.robotsOnline}/${m.robotsTotal} robot online`);
+  },
+  hsSnapshot: () => {
+    if (get().handshake.snapshotAt) return;
+    set((s) => ({ handshake: { ...s.handshake, snapshotAt: Date.now() } }));
+  },
+  hsRtt: (ms) => set((s) => ({ handshake: { ...s.handshake, rttMs: ms } })),
 
   applyHoming: (id, info) => {
     const prev = get().homing[id] ?? NO_HOMING;

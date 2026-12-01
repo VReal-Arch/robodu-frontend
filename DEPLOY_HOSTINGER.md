@@ -30,7 +30,7 @@ Port tidak perlu diatur: `npm start` otomatis memakai port dari Hostinger.
    - **Upload file**: upload zip ini sebagai sumber baru (jangan ikutkan folder
      `node_modules` dan `.next`), lalu **Deploy**.
 3. Tunggu build selesai. Di log build harus ada daftar halaman:
-   `/`, `/control`, `/data`, `/panduan`, `/settings`.
+   `/`, `/control`, `/data`, `/panduan`, `/settings`, `/twin`.
 4. Kalau Hostinger CDN aktif, tekan **Clear cache** / **Purge**.
 5. Buka https://robodu.id dengan **Ctrl+F5**, lalu cek:
    - menu **Panduan** ada di bar atas,
@@ -69,3 +69,27 @@ diupload ke `public_html` (file `public/.htaccess` ikut ter-copy). Mode ini
 - **12 November 2026:** panel Homing kini juga muncul untuk Linear (perlu firmware
   master dengan `HOMING_TYPES { "rot_pend", "lin_pend" }`). Petunjuk dan pesan gagal
   homing berbeda untuk Rotary dan Linear. Panduan bagian Linear diperbarui.
+- **16 November 2026:** halaman Panduan disesuaikan: semua kit tersambung ke Master
+  Board tanpa kabel (ESP-NOW), bagian "Koneksi Kabel" menjadi "Koneksi Kit".
+- **24-25 November 2026 (notulen UI/UX):**
+  - Halaman baru **Digital Twin** (`/twin`): gambar tiap kit (ball & beam, bi-rotor,
+    linear, rotary, humanoid sederhana) yang bergerak mengikuti telemetri alat. Kalau
+    alat belum tersambung, twin menjalankan simulasi di browser (hukum kendali firmware,
+    parameter fisik perkiraan) dan tidak mengirim perintah ke alat.
+  - Panel **Nilai Sensor IMU & Encoder**: isi paket 17 byte slave beserta sensornya.
+  - Panel **Handshake Koneksi** (di Digital Twin dan Settings): HELLO / HELLO_ACK,
+    snapshot awal, broker, telemetri Master Board, link ESP-NOW kit, sinkron
+    setpoint & PID, dan waktu pulang-pergi. HELLO_ACK butuh backend versi 24 November;
+    dengan backend lama baris itu ditandai "backend versi lama" dan sisanya tetap jalan.
+- **1 Desember 2026 — Digital Twin 3D:**
+  - Digital Twin sekarang tampil **3D** (model Blender tiap kit, warna monoton teal),
+    dengan tombol **3D / 2D** (pilihan diingat browser; 2D = gambar lama). Kalau WebGL
+    atau model gagal, otomatis kembali ke 2D.
+  - Dependensi baru: `three` (sudah tercatat di `package.json`, ikut `npm install`).
+  - File baru yang **harus ikut di-upload**: `public/models/twin/*.glb` (5 model, total
+    ±1,2 MB, kompresi Draco) dan `public/draco/` (decoder Draco, dimuat dari server
+    sendiri, tanpa CDN).
+  - three.js hanya dimuat saat tampilan 3D dibuka (halaman lain tidak bertambah berat).
+  - Link demo: `/twin?robot=humanoid_1&sim=run&gait=walk` (gait: stand, balance, walk).
+  - Cara cek setelah deploy: buka https://robodu.id/twin, model 3D muncul di kartu
+    Digital Twin, bisa diputar dengan seret mouse.

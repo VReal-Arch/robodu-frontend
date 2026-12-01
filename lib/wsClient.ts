@@ -1,6 +1,7 @@
 import { CommandMsg, ServerMsg } from "./types";
 
 type MsgHandler = (msg: ServerMsg) => void;
+type HelloHandler = (ts: number) => void;
 type StatusHandler = (connected: boolean) => void;
 
 // Dashboard mengirim ping tiap PING_MS. Kalau tidak ada pesan APA PUN dari
@@ -27,6 +28,7 @@ class WsClient {
   private url = "";
   private msgHandler: MsgHandler | null = null;
   private statusHandler: StatusHandler | null = null;
+  private helloHandler: HelloHandler | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private pinger: ReturnType<typeof setInterval> | null = null;
   private retryMs = RETRY_MIN_MS;
@@ -60,6 +62,16 @@ class WsClient {
       this.serverPongs = false;
       this.startPing();
       this.statusHandler?.(true);
+      // Handshake: perkenalkan diri ke server. Server baru membalas hello_ack
+      // + snapshot; server lama mengabaikannya (snapshot tetap dikirim saat
+      // tersambung), jadi aman untuk keduanya.
+      const ts = Date.now();
+      try {
+        ws.send(JSON.stringify({ type: "hello", client: "robodu-web", version: "2026.11.24", ts }));
+        this.helloHandler?.(ts);
+      } catch {
+        /* onclose menangani */
+      }
     };
     ws.onmessage = (e) => {
       this.lastRxMs = Date.now();
@@ -71,6 +83,7 @@ class WsClient {
       }
       if (msg.type === "pong") {
         this.serverPongs = true;
+        this.msgHandler?.(msg); // untuk hitung waktu pulang-pergi (echo)
         return;
       }
       this.msgHandler?.(msg);
@@ -152,6 +165,9 @@ class WsClient {
   }
   onConnectionChange(h: StatusHandler) {
     this.statusHandler = h;
+  }
+  onHelloSent(h: HelloHandler) {
+    this.helloHandler = h;
   }
 
   /** Mengembalikan false kalau perintah tidak terkirim (server terputus). */
