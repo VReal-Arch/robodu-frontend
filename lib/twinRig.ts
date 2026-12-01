@@ -1,5 +1,6 @@
 import { Object3D, Quaternion, Vector3, Mesh, BoxGeometry, MeshBasicMaterial } from "three";
 import type { TwinFamily, TwinSample } from "@/lib/twinSim";
+import { GAIT_CODES, JOINTS, type HumMode, type WalkCmd } from "@/lib/humanoid";
 
 // Menggerakkan sendi model 3D (GLB hasil Blender, folder public/models/twin) dari
 // sampel twin yang sama dengan gambar 2D. Nama node dan sumbu sendi sesuai
@@ -15,12 +16,13 @@ export const MODEL_URL: Record<TwinFamily, string> = {
 };
 
 /** Arah kamera awal per kit (derajat): azimut dari depan, elevasi, fill = jarak relatif (1 = pas). */
-export const VIEW: Record<TwinFamily, { az: number; el: number; fill: number }> = {
-  ball_beam: { az: -18, el: 14, fill: 1.02 },
-  bi_rotor: { az: -22, el: 12, fill: 1.15 },
-  lin_pend: { az: -26, el: 16, fill: 1.02 },
-  rot_pend: { az: -36, el: 18, fill: 1.1 },
-  humanoid: { az: -24, el: 8, fill: 1.1 },
+// up = ruang tambahan di atas model (mm): pendulum yang ditegakkan menjulang di atas pose rest-nya.
+export const VIEW: Record<TwinFamily, { az: number; el: number; fill: number; up?: number }> = {
+  ball_beam: { az: -18, el: 14, fill: 1.3 },
+  bi_rotor: { az: -22, el: 12, fill: 1.35 },
+  lin_pend: { az: -26, el: 16, fill: 1.15, up: 300 },
+  rot_pend: { az: -36, el: 18, fill: 1.2, up: 200 },
+  humanoid: { az: -24, el: 8, fill: 1.05 },
 };
 
 export interface RigInput {
@@ -29,6 +31,8 @@ export interface RigInput {
   setpoint: number;
   t: number; // detik sejak halaman dibuka (untuk animasi gait/propeller)
   dt: number;
+  /** Humanoid: mode yang berlaku, sudut sendi mode Manual, dan perintah jalan. */
+  hum?: { mode: HumMode; joints: number[]; walk: WalkCmd };
 }
 
 const D2R = Math.PI / 180;
@@ -48,6 +52,9 @@ export class KitRig {
   private ballRoll = 0;
   private lastBallX = NaN;
   private spMarker: Mesh | null = null;
+  private yaw = 0;
+  private gaitPhase = 0;
+  private sm: number[] = Array(13).fill(0); // sudut sendi yang dihaluskan (mode Manual)
 
   constructor(readonly family: TwinFamily, readonly root: Object3D) {
     root.traverse((o) => {
@@ -165,62 +172,79 @@ export class KitRig {
   }
 
   // ---------------------------------------------------------------- Humanoid
-  // Telemetri humanoid hanya berisi gait (output 0..3) dan roll/pitch badan dari IMU,
-  // jadi sendi dianimasikan dari gait, lalu seluruh badan dimiringkan sesuai IMU.
-  private humanoid({ s, t }: RigInput) {
-    const gait = (["idle", "stand", "balance", "walk"] as const)[clamp(Math.round(s.output), 0, 3)] ?? "idle";
-    const L = { hip: 0, knee: 0, roll: 0, aroll: 0, arm: 0 };
-    const R = { ...L };
+  // Telemetri humanoid hanya berisi gait (output 0..4) dan roll/pitch badan dari IMU.
+  // Mode Manual memakai sudut sendi yang dikirim (robot mengikuti perintah itu),
+  // mode lain dianimasikan dari gait; seluruh badan dimiringkan sesuai IMU.
+  private humanoid({ s, t, dt, hum }: RigInput) {
+    const mode: HumMode = hum?.mode ?? GAIT_CODES[clamp(Math.round(s.output), 0, 4)] ?? "idle";
+    // sudut anatomis per kanal (derajat), lihat lib/humanoid.ts
+    const a = Array(13).fill(0) as number[];
     let head = 0;
-    if (gait !== "idle") {
-      L.hip = R.hip = -6;
-      L.knee = R.knee = 12;
+    if (mode === "pose" && hum) {
+      const k = 1 - Math.exp(-dt * 10);
+      for (let i = 0; i < 13; i++) this.sm[i] += (hum.joints[i] - this.sm[i]) * k;
+      for (let i = 0; i < 13; i++) a[i] = this.sm[i];
+      head = a[12];
+    } else {
+      // mode lain berangkat dari pose sekarang supaya peralihan dari Manual halus
+      for (let i = 0; i < 13; i++) this.sm[i] *= 1 - Math.min(1, dt * 4);
+      const hip = mode === "idle" ? 0 : 6;
+      const knee = mode === "idle" ? 0 : 12;
+      let lift = [0, 0], stride = [0, 0], sway = 0, arm = [0, 0], side = [0, 0];
+      if (mode === "balance") {
+        sway = 2.2 * Math.sin(t * 1.6);
+        arm = [4 * Math.sin(t * 0.8), -4 * Math.sin(t * 0.8)];
+      }
+      if (mode === "walk") {
+        const w = hum?.walk ?? { vx: 0, vy: 0, wz: 0, speed: 50, step: 50 };
+        const f = 0.5 + 0.8 * (w.speed / 100);
+        this.gaitPhase += 2 * Math.PI * f * dt;
+        const ph = this.gaitPhase;
+        const st = 0.4 + 0.6 * (w.step / 100);
+        sway = 5 * Math.sin(ph);
+        lift = [Math.max(0, -Math.sin(ph)) * 30 * st, Math.max(0, Math.sin(ph)) * 30 * st];
+        const fwd = (w.vx / 100) * 10 * Math.cos(ph);
+        stride = [fwd, -fwd];
+        side = [(w.vy / 100) * 7 * lift[0] / 30, (-w.vy / 100) * 7 * lift[1] / 30];
+        arm = [-14 * Math.cos(ph) * Math.sign(w.vx || 1), 14 * Math.cos(ph) * Math.sign(w.vx || 1)];
+        head = 4 * Math.sin(ph * 0.5);
+        this.yaw += (w.wz / 100) * 25 * dt;
+      }
+      // kanal: 1/2 ankle roll, 3/4 ankle pitch, 5/6 knee, 7/8 hip pitch, 9/10 hip roll, 11/12 arm
+      for (const [L, i] of [[0, 0], [1, 1]] as const) {
+        const hp = hip + 15 * (lift[i] / 30) + stride[i];
+        const kn = knee + lift[i];
+        a[6 + L] = hp;
+        a[4 + L] = kn;
+        a[2 + L] = kn - hp; // telapak tetap datar
+        a[8 + L] = (L === 0 ? sway : -sway) + side[i];
+        a[0 + L] = -a[8 + L];
+        a[10 + L] = arm[i];
+      }
+      for (let i = 0; i < 13; i++) a[i] += this.sm[i];
     }
-    if (gait === "balance") {
-      const sway = 2.2 * Math.sin(t * 1.6);
-      L.roll = R.roll = sway;
-      L.aroll = R.aroll = -sway;
-      L.arm = -4 * Math.sin(t * 0.8);
-      R.arm = -L.arm;
+    // sudut anatomis -> sumbu model (tanda per sendi, kiri/kanan dicerminkan untuk roll)
+    for (const jd of JOINTS) {
+      const v = a[jd.ch - 1] * D2R;
+      const nm = jd.side === "C" ? "HUM_ch13_head" : jd.key === "arm" ? `HUM_ch${jd.ch}_arm_${jd.side}`
+        : `HUM_ch${String(jd.ch).padStart(2, "0")}_${jd.key}_${jd.side}`;
+      const mirror = jd.side === "L" ? -1 : 1;
+      switch (jd.key) {
+        case "hip_pitch": case "ankle_pitch": case "arm": this.rot(nm, "X", -v); break;
+        case "knee": this.rot(nm, "X", v); break;
+        case "hip_roll": case "ankle_roll": this.rot(nm, "Y", mirror * v); break;
+        case "head": this.rot(nm, "Z", (mode === "pose" ? a[12] : head) * D2R); break;
+      }
     }
-    if (gait === "walk") {
-      const w = 2 * Math.PI * 0.9 * t;
-      const sway = 5 * Math.sin(w);
-      L.roll = R.roll = sway;
-      L.aroll = R.aroll = -sway;
-      const liftL = Math.max(0, -Math.sin(w));
-      const liftR = Math.max(0, Math.sin(w));
-      const stride = 9 * Math.cos(w);
-      L.knee = 12 + 30 * liftL;
-      R.knee = 12 + 30 * liftR;
-      L.hip = -6 - 15 * liftL - stride;
-      R.hip = -6 - 15 * liftR + stride;
-      L.arm = 14 * Math.cos(w);
-      R.arm = -L.arm;
-      head = 4 * Math.sin(w * 0.5);
-    }
-    const leg = (side: "L" | "R", v: typeof L) => {
-      const c = side === "L" ? { hr: 9, hp: 7, kn: 5, ap: 3, ar: 1 } : { hr: 10, hp: 8, kn: 6, ap: 4, ar: 2 };
-      const nm = (ch: number, j: string) => `HUM_ch${String(ch).padStart(2, "0")}_${j}_${side}`;
-      this.rot(nm(c.hr, "hip_roll"), "Y", v.roll * D2R);
-      this.rot(nm(c.hp, "hip_pitch"), "X", v.hip * D2R);
-      this.rot(nm(c.kn, "knee"), "X", v.knee * D2R);
-      this.rot(nm(c.ap, "ankle_pitch"), "X", -(v.hip + v.knee) * D2R);
-      this.rot(nm(c.ar, "ankle_roll"), "Y", v.aroll * D2R);
-    };
-    leg("L", L);
-    leg("R", R);
-    this.rot("HUM_ch11_arm_L", "X", -L.arm * D2R);
-    this.rot("HUM_ch12_arm_R", "X", -R.arm * D2R);
-    this.rot("HUM_ch13_head", "Z", head * D2R);
-    // badan turun mengikuti kaki tumpu (kaki yang paling lurus)
-    const drop = (v: typeof L) => 80 * (1 - Math.cos(v.hip * D2R)) + 96 * (1 - Math.cos((v.hip + v.knee) * D2R));
+    // badan turun mengikuti kaki tumpu (yang paling lurus)
+    const drop = (h: number, k: number) => 80 * (1 - Math.cos(h * D2R)) + 96 * (1 - Math.cos((k - h) * D2R));
     const torso = this.j.HUM_torso;
-    if (torso) torso.node.position.y = torso.p0.y - Math.min(drop(L), drop(R)) * MM;
-    // kemiringan badan dari IMU (roll ke samping, pitch ke depan/belakang), poros di lantai
+    if (torso) torso.node.position.y = torso.p0.y - Math.min(drop(a[6], a[4]), drop(a[7], a[5])) * MM;
+    // kemiringan badan dari IMU + putaran saat berjalan, poros di lantai
     const root = this.j.HUM_root;
     if (root) {
-      const q = new Quaternion().setFromAxisAngle(AX.Y, clamp(s.roll, -40, 40) * D2R);
+      const q = new Quaternion().setFromAxisAngle(AX.Z, this.yaw * D2R);
+      q.multiply(new Quaternion().setFromAxisAngle(AX.Y, clamp(s.roll, -40, 40) * D2R));
       q.multiply(new Quaternion().setFromAxisAngle(AX.X, clamp(s.pitch, -40, 40) * D2R));
       root.node.quaternion.copy(root.q0).multiply(q);
     }

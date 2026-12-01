@@ -93,3 +93,23 @@ diupload ke `public_html` (file `public/.htaccess` ikut ter-copy). Mode ini
   - Link demo: `/twin?robot=humanoid_1&sim=run&gait=walk` (gait: stand, balance, walk).
   - Cara cek setelah deploy: buka https://robodu.id/twin, model 3D muncul di kartu
     Digital Twin, bisa diputar dengan seret mouse.
+- **1 Desember 2026 — UI/UX baru, Kontrol & Twin satu halaman:**
+  - **Kontrol & Twin** (`/control`) menggabungkan Control & Tuning dan Digital Twin:
+    twin 3D/2D + angka utama + grafik + tombol jalan di panel instrumen, setpoint dan gain
+    (atau mode humanoid) di kolom kanan. Pilihan **Alat / Simulasi** menentukan ke mana
+    tombol bekerja. `/twin` diteruskan ke `/control` (link lama tetap jalan).
+  - Kit dipilih lewat tab berikon, unit lewat pil dengan titik status; tombol **Ambil
+    kendali** ada di halaman itu (tidak perlu ke Settings, modal pengingat saat buka
+    halaman dihapus).
+  - Slider setpoint/gain mengirim perintah **saat dilepas**, bukan setiap gerakan.
+  - Gain bawaan disamakan dengan firmware, satuan keluaran diperbaiki (%), log aktivitas
+    palsu dihapus, grafik Center of Mass humanoid (selalu nol) dihapus.
+  - **Humanoid**: mode Idle / Berdiri / Balancing / Walking / Manual. Manual = slider tiap
+    sendi per bagian (Pinggul, Kaki, Lengan, Kepala) dengan cermin kiri-kanan dan pose
+    cepat; Walking = tombol arah + keyboard W/A/S/D/Q/E, kecepatan, tinggi langkah;
+    Balancing = gain Kp/Ki/Kd.
+  - Dashboard = papan 15 unit (status, nilai utama, Hz); kepala halaman dibuat ringkas.
+  - **Butuh backend & firmware baru untuk humanoid**: perintah `set_joints`, `set_walk`,
+    gait `pose`, dan `set_pid` untuk humanoid ditolak backend lama (tombol lain tetap jalan).
+    Paket: `robodu-backend_humanoid-kontrol-2026-12-01.zip/.patch`; firmware master
+    `robodu-master-FIX.ino` dan slave humanoid sudah diperbarui di folder masing-masing.

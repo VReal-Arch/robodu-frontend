@@ -1,6 +1,7 @@
 export type RobotId = string;
 export type RobotFamily = "ball_beam" | "bi_rotor" | "lin_pend" | "rot_pend" | "humanoid";
-export type Gait = "idle" | "stand" | "balance" | "walk";
+/** "pose" = humanoid menahan sudut sendi dari set_joints (mode Manual, 2026-12-01). */
+export type Gait = "idle" | "stand" | "balance" | "walk" | "pose";
 export type InputMode = "mouse" | "keypad" | "analog";
 export type ChartMode = "combined" | "separated";
 export type Theme = "light" | "dark";
@@ -101,7 +102,10 @@ export interface ModalSpec {
 }
 
 // ---- WebSocket message contract (shared with backend) ----
-export type CommandAction = "set_setpoint" | "set_pid" | "start" | "stop" | "estop" | "set_gait" | "homing";
+export type CommandAction =
+  | "set_setpoint" | "set_pid" | "start" | "stop" | "estop" | "set_gait" | "homing"
+  | "set_joints" // humanoid: 13 sudut sendi, kanal 1..13
+  | "set_walk"; // humanoid: arah & kecepatan jalan
 
 export interface TelemetryMsg {
   type: "telemetry";
@@ -125,7 +129,15 @@ export interface CommandMsg {
   robotId: RobotId;
   source: "web" | "keypad" | "analog";
   action: CommandAction;
-  payload?: { setpoint?: number; kp?: number; ki?: number; kd?: number; gait?: Gait };
+  payload?: {
+    setpoint?: number;
+    kp?: number;
+    ki?: number;
+    kd?: number;
+    gait?: Gait;
+    joints?: number[];
+    walk?: { vx: number; vy: number; wz: number; speed: number; step: number };
+  };
 }
 
 export interface PublicRobotState {

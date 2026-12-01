@@ -8,6 +8,8 @@
 // (actual / output / roll / pitch), jadi gambar twin dan panel sensor tidak
 // perlu tahu apakah datanya dari alat atau dari simulasi.
 
+import { GAIT_CODES, type HumMode } from "@/lib/humanoid";
+
 export type TwinFamily = "ball_beam" | "bi_rotor" | "lin_pend" | "rot_pend" | "humanoid";
 
 export interface TwinPid {
@@ -30,7 +32,7 @@ export interface TwinInput {
   running: boolean;
   setpoint: number;
   pid: TwinPid;
-  gait?: "idle" | "stand" | "balance" | "walk";
+  gait?: HumMode;
 }
 
 const D2R = Math.PI / 180;
@@ -299,19 +301,20 @@ class HumanoidSim implements TwinSim {
   reset() { this.t = 0; this.push = 0; }
   kick() { this.push = 6; }
   step(dt: number) { this.t += dt; this.push *= Math.exp(-dt * 2); }
-  gait: TwinInput["gait"] = "idle";
+  gait: HumMode = "idle";
   sample(): TwinSample {
-    const sway = this.gait === "balance" ? 1.5 : this.gait === "walk" ? 3 : 0.3;
-    const roll = sway * Math.sin(this.t * (this.gait === "walk" ? 4 : 1.5)) + this.push * Math.sin(this.t * 6);
-    const pitch = this.gait === "walk" ? 4 + Math.sin(this.t * 8) : 0.5 * Math.sin(this.t * 1.1);
-    const g = ["idle", "stand", "balance", "walk"].indexOf(this.gait ?? "idle");
-    return { actual: pitch, output: g, roll, pitch, mode: this.gait ?? "idle" };
+    const walk = this.gait === "walk";
+    const sway = this.gait === "balance" ? 1.5 : walk ? 3 : this.gait === "idle" ? 0 : 0.3;
+    const roll = sway * Math.sin(this.t * (walk ? 2 * Math.PI * 0.9 : 1.5)) + this.push * Math.sin(this.t * 6);
+    const pitch = walk ? 4 + Math.sin(this.t * 8) : this.gait === "idle" ? 0 : 0.5 * Math.sin(this.t * 1.1);
+    const g = Math.max(0, GAIT_CODES.indexOf(this.gait));
+    return { actual: pitch, output: g, roll, pitch, mode: this.gait };
   }
 }
 
 class HumanoidSimWrap extends HumanoidSim {
   step(dt: number, inp?: TwinInput) {
-    if (inp) this.gait = inp.running ? inp.gait ?? "balance" : "idle";
+    if (inp) this.gait = inp.gait ?? "idle";
     super.step(dt);
   }
 }

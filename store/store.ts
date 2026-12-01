@@ -91,6 +91,10 @@ interface State {
   resetPid: (id: RobotId) => void;
   setRunning: (id: RobotId, v: boolean) => void;
   setGait: (id: RobotId, g: Gait) => void;
+  /** Humanoid mode Manual: 13 sudut sendi (derajat, kanal 1..13). */
+  sendJoints: (id: RobotId, joints: number[]) => void;
+  /** Humanoid mode Walking: arah, kecepatan, tinggi langkah (persen). */
+  sendWalk: (id: RobotId, walk: { vx: number; vy: number; wz: number; speed: number; step: number }) => void;
 
   // driven by the backend (no command sent)
   setWsConnected: (c: boolean) => void;
@@ -144,12 +148,7 @@ export const useStore = create<State>((set, get) => ({
   controls: initialControls(),
   homing: {},
   presets: [],
-  logs: [
-    { text: "Sistem aktif", time: "14:25", active: false },
-    { text: "Kalibrasi selesai", time: "14:28", active: true },
-    { text: "5 kit terdeteksi", time: "14:31", active: true },
-    { text: "Master controller online", time: "14:32", active: true },
-  ].reverse(),
+  logs: [],
   modals: [],
 
   setTheme: (t) => set({ theme: t }),
@@ -230,6 +229,8 @@ export const useStore = create<State>((set, get) => ({
     set((s) => ({ controls: { ...s.controls, [id]: { ...s.controls[id], gait: g } } }));
     sendCmd(id, "set_gait", { gait: g });
   },
+  sendJoints: (id, joints) => sendCmd(id, "set_joints", { joints }),
+  sendWalk: (id, walk) => sendCmd(id, "set_walk", { walk }),
 
   setWsConnected: (c) => {
     const was = get().wsConnected;
@@ -410,7 +411,7 @@ export const useStore = create<State>((set, get) => ({
         icon: "⚠️",
         title: "Homing Tidak Dimulai",
         body:
-          "Robot tidak menjawab perintah homing. Pastikan kit tersambung ke master (kabel JST), " +
+          "Robot tidak menjawab perintah homing. Pastikan kit menyala dan tersambung ke Master Board (ESP-NOW), " +
           "kit sedang berhenti, lalu coba lagi.",
         actions: [{ label: "Mengerti", style: "primary" }],
       });

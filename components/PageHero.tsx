@@ -3,16 +3,17 @@
 import { usePathname } from "next/navigation";
 import { TITLES } from "@/lib/nav";
 
-/** Large banner at the top of every page (title + eyebrow). Visual only. */
+/** Kepala halaman ringkas (judul + keterangan). Halaman kerja butuh ruang, bukan banner. */
 export default function PageHero() {
   const pathname = usePathname();
   const [title, sub] = TITLES[pathname] ?? ["Robo-du", ""];
+  if (pathname === "/twin") return null;
 
   return (
-    <section className="hero">
-      <div className="hero-inner">
-        {sub && <div className="eyebrow hero-eyebrow">{sub}</div>}
-        <h1 className="hero-title">{title}</h1>
+    <section className="page-head">
+      <div className="page-head-in">
+        <h1>{title}</h1>
+        {sub && <p>{sub}</p>}
       </div>
     </section>
   );

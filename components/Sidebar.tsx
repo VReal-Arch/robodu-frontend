@@ -33,7 +33,7 @@ export default function Sidebar() {
 
         <nav className="sidebar-nav">
           <div className="nav-section">Menu</div>
-          {NAV.slice(0, 4).map((n) => (
+          {NAV.slice(0, 3).map((n) => (
             <Link
               key={n.href}
               href={n.href}

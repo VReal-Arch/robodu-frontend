@@ -181,20 +181,6 @@ export default function ChartsPanel({ height = 120, showToggle = true }: { heigh
     const b = hbuf();
     return { series: b ? [{ data: b.pitch, colorVar: "--blue", width: 2.2 }] : [], min: -15, max: 15 };
   };
-  const comRead = () => {
-    const b = hbuf();
-    return {
-      series: b
-        ? [
-            { data: b.comX, colorVar: "--teal", width: 2.2 },
-            { data: b.comY, colorVar: "--blue", width: 2 },
-          ]
-        : [],
-      min: -1,
-      max: 1,
-    };
-  };
-
   return (
     <div className="stack-18">
       {showToggle && <ToggleCard />}
@@ -239,25 +225,6 @@ export default function ChartsPanel({ height = 120, showToggle = true }: { heigh
         </div>
       )}
 
-      <div className="card">
-        <div className="card-title">
-          <span>Center of Mass (X / Y)</span>
-          <LiveValue
-            className="chart-val"
-            get={() => {
-              const t = engine.telemetry(useStore.getState().activeId) as { comX: number };
-              return "X " + fmt(t.comX, 2);
-            }}
-          />
-        </div>
-        <StripChart read={comRead} height={height} />
-        <Legend
-          items={[
-            { label: "CoM X", colorVar: "--teal" },
-            { label: "CoM Y", colorVar: "--blue" },
-          ]}
-        />
-      </div>
     </div>
   );
 }

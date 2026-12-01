@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useStore } from "@/store/store";
 import { inputState } from "@/lib/format";
 import { getRobot } from "@/lib/robots";
+import { useLab } from "@/store/lab";
 
 const ARROWS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 
@@ -16,8 +17,16 @@ export function useInputDevices() {
       if (!onControl) return;
       const s = useStore.getState();
       if (e.key === " ") {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
         e.preventDefault();
         const cfg = getRobot(s.activeId);
+        const L = useLab.getState();
+        if (L.target === "sim") {
+          if (cfg.type === "pid") L.setSimRun(false);
+          else L.setHumMode("idle");
+          return;
+        }
         if (cfg.type === "pid") {
           s.setRunning(s.activeId, false);
           s.addLog("⏸ STOP (spasi)");

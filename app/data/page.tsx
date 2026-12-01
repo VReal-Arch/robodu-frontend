@@ -8,6 +8,8 @@ import ChartsPanel from "@/components/ChartsPanel";
 import ActivityLog from "@/components/ActivityLog";
 import LiveValue from "@/components/LiveValue";
 import Icon from "@/components/Icon";
+import KitBar from "@/components/lab/KitBar";
+import { GAIT_CODES, MODE_INFO } from "@/lib/humanoid";
 
 export default function DataPage() {
   const activeId = useStore((s) => s.activeId);
@@ -17,6 +19,7 @@ export default function DataPage() {
 
   return (
     <div className="fade-up">
+      <KitBar compact />
       <div className="stat-row">
         <div className="stat-card">
           <div className="stat-icon"><Icon name="target" size={20} /></div>
@@ -33,16 +36,18 @@ export default function DataPage() {
         </div>
         <div className="stat-card">
           <div className="stat-icon"><Icon name="trend" size={20} /></div>
-          <div className="stat-label">Error</div>
+          <div className="stat-label">{isPid ? "Error" : "Mode"}</div>
           <div className="stat-value">
             <LiveValue
               get={() => {
-                const t = engine.telemetry(activeId) as { actual?: number; comX?: number };
-                return isPid ? fmt(ctrl.setpoint - (t.actual ?? 0)) : fmt(t.comX ?? 0, 2);
+                const t = engine.telemetry(activeId);
+                if (isPid) return fmt(ctrl.setpoint - (t.actual ?? 0));
+                const g = GAIT_CODES[Math.max(0, Math.min(4, Math.round(t.output)))];
+                return MODE_INFO[g]?.label ?? "—";
               }}
             />
           </div>
-          <div className="stat-sub">{isPid ? "steady-state" : "CoM X"}</div>
+          <div className="stat-sub">{isPid ? "setpoint − aktual" : "dari telemetri"}</div>
         </div>
         <div className="stat-card">
           <div className="stat-icon"><Icon name="sliders" size={20} /></div>
@@ -59,9 +64,9 @@ export default function DataPage() {
         </div>
         <div className="stat-card">
           <div className="stat-icon"><Icon name="pulse" size={20} /></div>
-          <div className="stat-label">PID</div>
+          <div className="stat-label">{isPid ? "PID" : "Gain penyeimbang"}</div>
           <div className="stat-value stat-value-text stat-value-mono">
-            {isPid ? `${fmt(ctrl.pid.kp)} / ${fmt(ctrl.pid.ki, 2)} / ${fmt(ctrl.pid.kd)}` : "—"}
+            {`${fmt(ctrl.pid.kp)} / ${fmt(ctrl.pid.ki, 2)} / ${fmt(ctrl.pid.kd)}`}
           </div>
           <div className="stat-sub">Kp / Ki / Kd</div>
         </div>

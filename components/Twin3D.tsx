@@ -107,6 +107,9 @@ export default function Twin3D({ family, read, onFail }: Props) {
     controls.maxPolarAngle = Math.PI * 0.495;
     controls.autoRotateSpeed = 1.2;
 
+    // selama pengguna belum memutar kamera, bingkai ikut ukuran panel
+    let moved = false;
+    controls.addEventListener("start", () => { moved = true; });
     const holder = new Group();
     scene.add(holder);
     let rig: KitRig | null = null;
@@ -115,6 +118,7 @@ export default function Twin3D({ family, read, onFail }: Props) {
 
     const frame = (f: TwinFamily, obj: Object3D) => {
       const box = new Box3().setFromObject(obj);
+      if (VIEW[f].up) box.max.y += (VIEW[f].up as number) / 1000;
       const size = box.getSize(new Vector3());
       const ctr = box.getCenter(new Vector3());
       const v = VIEW[f];
@@ -125,8 +129,10 @@ export default function Twin3D({ family, read, onFail }: Props) {
       const dist = Math.max(size.y / 2 / tv, wide / th) * v.fill + wide * 0.6;
       const az = (v.az * Math.PI) / 180;
       const el = (v.el * Math.PI) / 180;
-      controls.target.copy(ctr);
-      camera.position.set(ctr.x + dist * Math.sin(az) * Math.cos(el), ctr.y + dist * Math.sin(el), ctr.z + dist * Math.cos(az) * Math.cos(el));
+      // sedikit di atas tengah: model turun di bingkai, memberi ruang angka di atas
+      controls.target.copy(ctr).add(new Vector3(0, size.y * 0.1, 0));
+      const tg = controls.target;
+      camera.position.set(tg.x + dist * Math.sin(az) * Math.cos(el), tg.y + dist * Math.sin(el), tg.z + dist * Math.cos(az) * Math.cos(el));
       camera.near = dist / 100;
       camera.far = dist * 20;
       camera.updateProjectionMatrix();
@@ -160,6 +166,7 @@ export default function Twin3D({ family, read, onFail }: Props) {
           });
           holder.add(obj);
           rig = new KitRig(f, obj);
+          moved = false;
           frame(f, obj);
           if (process.env.NODE_ENV !== "production") {
             (window as unknown as Record<string, unknown>).__twin3d = { scene, camera, obj, rig };
@@ -174,6 +181,7 @@ export default function Twin3D({ family, read, onFail }: Props) {
     apiRef.current = {
       setFamily,
       reset: () => {
+        moved = false;
         if (fam && holder.children[0]) frame(fam, holder.children[0]);
       },
     };
@@ -185,6 +193,7 @@ export default function Twin3D({ family, read, onFail }: Props) {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      if (!moved && fam && holder.children[0]) frame(fam, holder.children[0]);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);

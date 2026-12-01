@@ -5,7 +5,6 @@ import { useStore } from "@/store/store";
 import { useInputDevices } from "@/hooks/useInputDevices";
 import WsProvider from "./WsProvider";
 import ModalHost from "./ModalHost";
-import StartupConnect from "./StartupConnect";
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   const setTheme = useStore((s) => s.setTheme);
@@ -25,7 +24,6 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       <WsProvider />
       {children}
       <ModalHost />
-      <StartupConnect />
     </>
   );
 }

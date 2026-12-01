@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./lab.css";
 import Providers from "@/components/Providers";
 import Sidebar from "@/components/Sidebar";
 import Topbar from "@/components/Topbar";
@@ -7,7 +8,7 @@ import PageHero from "@/components/PageHero";
 
 export const metadata: Metadata = {
   title: "Robo-du Dashboard",
-  description: "Monitoring & tuning untuk 5 trainer kit kendali keseimbangan ROBODU",
+  description: "Kontrol, digital twin, dan tuning 5 trainer kit ROBODU",
 };
 
 // Set theme before paint to avoid a flash / hydration mismatch.

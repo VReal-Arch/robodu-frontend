@@ -1,123 +1,116 @@
 "use client";
 
+import { useEffect } from "react";
 import { useStore, canControl } from "@/store/store";
-import { getRobot, displayName } from "@/lib/robots";
-import { notifyIfBlocked, lockReason } from "@/lib/control";
-import ChartsPanel from "@/components/ChartsPanel";
-import SafetyPanel from "@/components/SafetyPanel";
-import ActivityLog from "@/components/ActivityLog";
-import SetpointControl from "@/components/SetpointControl";
-import InputModeSelector from "@/components/InputModeSelector";
-import PIDPanel from "@/components/PIDPanel";
-import PIDPresets from "@/components/PIDPresets";
-import Joystick from "@/components/Joystick";
-import GaitControl from "@/components/GaitControl";
-import HomingPanel from "@/components/HomingPanel";
-import { NO_HOMING, startBlockedByHoming } from "@/lib/homing";
-import Icon, { IconName } from "@/components/Icon";
+import { useLab } from "@/store/lab";
+import { ROBOTS, getRobot, displayName } from "@/lib/robots";
+import { engine } from "@/lib/engine";
+import { BALANCE_DEFAULT } from "@/lib/humanoid";
+import KitBar from "@/components/lab/KitBar";
+import Instrument from "@/components/lab/Instrument";
+import PidPanel from "@/components/lab/PidPanel";
+import HumanoidPanel from "@/components/lab/HumanoidPanel";
+import Icon from "@/components/Icon";
 
-const MODE_LABEL: Record<string, string> = { mouse: "Mouse", keypad: "Keypad", analog: "Analog" };
-const MODE_ICON: Record<string, IconName> = { mouse: "mouse", keypad: "keyboard", analog: "gamepad" };
-
+// Kontrol & Twin (gabungan Control & Tuning + Digital Twin, 2026-12-01).
+// Kiri: twin 3D/2D, angka utama, grafik, tombol jalan. Kanan: setpoint & gain
+// (kit PID) atau mode & sendi (humanoid). Tujuan perintah dipilih di panel twin:
+// Alat (perintah dikirim) atau Simulasi (hanya di browser).
 export default function ControlPage() {
   const activeId = useStore((s) => s.activeId);
-  const ctrl = useStore((s) => s.controls[s.activeId]);
-  const inputMode = useStore((s) => s.inputMode);
-  const setRunning = useStore((s) => s.setRunning);
-  const addLog = useStore((s) => s.addLog);
-  const ok = useStore((s) => canControl(s));
-  const homing = useStore((s) => s.homing[s.activeId] ?? NO_HOMING);
   const robot = getRobot(activeId);
-  const isPid = robot.type === "pid";
-  const lock = lockReason();
-  const startLocked = !ctrl.running && startBlockedByHoming(homing);
 
-  function toggleRun() {
-    if (!ctrl.running && startLocked) return; // must be homed first (button is disabled too)
-    if (!ctrl.running && notifyIfBlocked()) return;
-    const next = !ctrl.running;
-    setRunning(activeId, next);
-    addLog((next ? "▶ Balancing ON — " : "⏸ Balancing OFF — ") + robot.name);
-  }
+  // link lama /twin?robot=... dan /control?robot=...&sim=run tetap jalan
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get("robot");
+    if (id && ROBOTS.some((r) => r.id === id)) useStore.getState().selectRobot(id);
+    useLab.getState().initView();
+  }, []);
 
-  const runChip = isPid
-    ? ctrl.running
-      ? { label: "● Balancing", kind: "teal" }
-      : homing.active
-      ? { label: "◌ Homing", kind: "warn" }
-      : { label: "○ Idle", kind: "warn" }
-    : { label: ctrl.gait, kind: "teal" };
-
+  // unit berganti -> tujuan awal: Alat kalau unit dikendalikan / mengirim data, selain itu Simulasi
+  useEffect(() => {
+    const s = useStore.getState();
+    const r = getRobot(activeId);
+    const q = new URLSearchParams(window.location.search);
+    const wantSim = q.get("sim") === "run";
+    const robotFirst = !wantSim && (s.controls[activeId].connected || engine.ageMs(activeId) < 1500);
+    useLab.getState().resetFor({
+      target: robotFirst ? "robot" : "sim",
+      pid: r.type === "pid" ? r.pidDef : BALANCE_DEFAULT,
+    });
+    if (wantSim) {
+      const g = q.get("gait");
+      if (r.type === "pid") useLab.getState().setSimRun(true);
+      else useLab.getState().setHumMode(g === "stand" || g === "balance" || g === "pose" ? g : "walk");
+    }
+  }, [activeId]);
 
   return (
-    <div className="control-wrap fade-up">
-      {/* LEFT */}
-      <div className="stack-18">
-        <div className="card card-strip">
-          <div className={"pulse-dot" + (ctrl.connected ? "" : " red")} />
-          <div style={{ flex: 1, minWidth: 150 }}>
-            <div className="strip-name">{displayName(robot)}</div>
-            <div className="strip-sub">
-              {ctrl.connected ? "WebSocket • Connected" : "Disconnected — Settings"}
-            </div>
-          </div>
-          <span className="chip chip-teal">
-            <Icon name={MODE_ICON[inputMode]} size={13} /> {MODE_LABEL[inputMode]}
-          </span>
-          <span className={"chip chip-" + runChip.kind}>{runChip.label}</span>
+    <div className="lab-page">
+      <KitBar />
+      <div className="lab">
+        <div className="lab-main">
+          <Instrument />
         </div>
-
-        <ChartsPanel height={110} />
-        <SafetyPanel />
-
-        <div className="card">
-          <div className="card-title">Command Log</div>
-          <ActivityLog max={5} />
-        </div>
+        <aside className="lab-side" aria-label={"Kendali " + displayName(robot)}>
+          <LockNotice />
+          {robot.type === "pid" ? <PidPanel /> : <HumanoidPanel />}
+        </aside>
       </div>
+    </div>
+  );
+}
 
-      {/* RIGHT */}
-      <div className="card">
-        <div className="card-title">
-          <span>
-            <span className="card-title-robot"><span className="card-title-emoji">{robot.icon}</span> {displayName(robot)}</span>
-          </span>
-        </div>
+/** Kenapa kendali alat terkunci, dan satu tombol untuk membukanya. */
+function LockNotice() {
+  const target = useLab((s) => s.target);
+  const ok = useStore((s) => canControl(s));
+  const estop = useStore((s) => s.estop);
+  const connected = useStore((s) => s.controls[s.activeId].connected);
+  const homingActive = useStore((s) => !!s.homing[s.activeId]?.active);
+  const activeId = useStore((s) => s.activeId);
 
-        {isPid && <HomingPanel />}
-
-        {isPid ? (
-          <button
-            className={"btn btn-full " + (ctrl.running ? "btn-danger" : "btn-primary")}
-            onClick={toggleRun}
-            disabled={startLocked}
-            title={startLocked ? "Selesaikan homing dulu" : undefined}
-            style={{ marginBottom: 14 }}
-          >
-            <Icon name={ctrl.running ? "pause" : "play"} size={15} />
-            {ctrl.running ? "Stop Balancing" : "Start Balancing"}
-          </button>
-        ) : (
-          <GaitControl />
-        )}
-
-        {isPid && <SetpointControl />}
-
-        <InputModeSelector label={isPid ? "Input Mode (Setpoint)" : "Input Mode (Walk Direction)"} />
-
-        {lock && (
-          <div className="alert-warn">{lock}</div>
-        )}
-
-        {inputMode === "analog" && <Joystick />}
-
-        {isPid && (
-          <>
-            <PIDPanel />
-            <PIDPresets />
-          </>
-        )}
+  if (target === "sim") {
+    return (
+      <div className="notice notice-sim">
+        <Icon name="pulse" size={16} />
+        <span><b>Simulasi.</b> Semua tombol hanya mengubah simulasi di browser, tidak ada perintah ke alat.</span>
+        <button className="btn btn-xs btn-quiet" onClick={() => useLab.getState().setTarget("robot")}>Ke alat</button>
       </div>
+    );
+  }
+  if (ok) return null;
+  if (estop) {
+    return (
+      <div className="notice notice-bad">
+        <Icon name="stop" size={16} />
+        <span><b>E-Stop aktif.</b> Semua kit dihentikan.</span>
+        <button className="btn btn-xs btn-danger" onClick={() => useStore.getState().resetEstop()}>Reset E-Stop</button>
+      </div>
+    );
+  }
+  if (!connected) {
+    return (
+      <div className="notice">
+        <Icon name="plug" size={16} />
+        <span><b>Belum dikendalikan.</b> Ambil kendali supaya tombol di bawah mengirim perintah ke unit ini.</span>
+        <button className="btn btn-xs btn-primary" onClick={() => useStore.getState().setConnected(activeId, true)}>Ambil kendali</button>
+      </div>
+    );
+  }
+  if (homingActive) {
+    return (
+      <div className="notice">
+        <Icon name="clock" size={16} />
+        <span><b>Homing berjalan.</b> Kendali terbuka lagi setelah selesai.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="notice">
+      <Icon name="gamepad" size={16} />
+      <span><b>Controller analog belum terhubung.</b> Sambungkan gamepad atau pilih masukan Mouse.</span>
     </div>
   );
 }
