@@ -5,6 +5,7 @@ import { useStore } from "@/store/store";
 import { useInputDevices } from "@/hooks/useInputDevices";
 import WsProvider from "./WsProvider";
 import ModalHost from "./ModalHost";
+import ToastHost from "./ToastHost";
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   const setTheme = useStore((s) => s.setTheme);
@@ -24,6 +25,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       <WsProvider />
       {children}
       <ModalHost />
+      <ToastHost />
     </>
   );
 }

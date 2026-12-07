@@ -26,6 +26,13 @@ interface Props {
   read: () => Twin3DFrame;
   /** Dipanggil kalau WebGL / model gagal, supaya induk bisa kembali ke 2D. */
   onFail?: (why: string) => void;
+  /**
+   * false = tampilan 2D sedang dipakai. Twin3D TIDAK dilepas (2026-12-07): kanvas
+   * disembunyikan dan loop berhenti menggambar. Dulu tiap pindah 2D<->3D membuat
+   * renderer, konteks WebGL dan rig baru di atas model cache yang sama, sumber
+   * "model 3D jadi out of place" setelah kembali dari 2D.
+   */
+  active?: boolean;
 }
 
 // Cache model per kit: berganti kit tidak memuat ulang file yang sama.
@@ -47,12 +54,14 @@ function loadKit(f: TwinFamily) {
   return p;
 }
 
-export default function Twin3D({ family, read, onFail }: Props) {
+export default function Twin3D({ family, read, onFail, active = true }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const hudRef = useRef<HTMLSpanElement>(null);
   const readRef = useRef(read);
   readRef.current = read;
-  const apiRef = useRef<{ reset: () => void; setFamily: (f: TwinFamily) => void } | null>(null);
+  const apiRef = useRef<{ reset: () => void; setFamily: (f: TwinFamily) => void; wake: () => void } | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [loading, setLoading] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const autoRef = useRef(autoRotate);
@@ -153,6 +162,9 @@ export default function Twin3D({ family, read, onFail }: Props) {
       loadKit(f).then(
         (gltf) => {
           if (my !== token) return;
+          // pose rig lama dikembalikan ke rest sebelum model (cache) dilepas
+          rig?.restore();
+          rig = null;
           holder.clear();
           const obj = gltf.scene;
           obj.traverse((o) => {
@@ -184,8 +196,20 @@ export default function Twin3D({ family, read, onFail }: Props) {
         moved = false;
         if (fam && holder.children[0]) frame(fam, holder.children[0]);
       },
+      // kembali dari 2D: ukur ulang panel (selama tersembunyi ukurannya 0) dan,
+      // kalau kamera belum diputar pengguna, bingkai ulang dari pose rest.
+      wake: () => {
+        last = performance.now();
+        // pose rest dulu supaya bingkai kamera dihitung dari ukuran kit yang sama,
+        // lalu resize() mengukur panel, membingkai ulang dan langsung menggambar pose terkini
+        if (!moved && rig) rig.restore();
+        resize();
+      },
     };
 
+    let raf = 0;
+    let last = performance.now();
+    let t = 0;
     const resize = () => {
       const w = wrap.clientWidth;
       const h = wrap.clientHeight;
@@ -194,6 +218,14 @@ export default function Twin3D({ family, read, onFail }: Props) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       if (!moved && fam && holder.children[0]) frame(fam, holder.children[0]);
+      // setSize mengosongkan kanvas, dan ResizeObserver jalan SESUDAH requestAnimationFrame
+      // di frame yang sama: gambar ulang sekarang supaya tidak ada satu frame kosong.
+      if (activeRef.current) drawNow();
+    };
+    const drawNow = () => {
+      rig?.apply({ ...readRef.current(), t, dt: 0 });
+      controls.update();
+      renderer.render(scene, camera);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
@@ -204,16 +236,13 @@ export default function Twin3D({ family, read, onFail }: Props) {
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; }, { threshold: 0.01 });
     io.observe(wrap);
 
-    let raf = 0;
-    let last = performance.now();
-    let t = 0;
     let hudText = "";
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       t += dt;
-      if (!visible) return;
+      if (!visible || !activeRef.current) return;
       const st = readRef.current();
       rig?.apply({ ...st, t, dt });
       if (hudRef.current && st.hud !== hudText) {
@@ -233,8 +262,11 @@ export default function Twin3D({ family, read, onFail }: Props) {
       controls.dispose();
       envTex.dispose();
       pmrem.dispose();
+      rig?.restore(); // model cache dipakai lagi oleh mount berikutnya
+      rig = null;
       holder.clear();
       renderer.dispose();
+      renderer.forceContextLoss(); // browser hanya mengizinkan ~16 konteks WebGL
       renderer.domElement.remove();
       apiRef.current = null;
     };
@@ -244,8 +276,12 @@ export default function Twin3D({ family, read, onFail }: Props) {
     apiRef.current?.setFamily(family);
   }, [family]);
 
+  useEffect(() => {
+    if (active) apiRef.current?.wake();
+  }, [active]);
+
   return (
-    <div className="twin-3d" ref={wrapRef}>
+    <div className={"twin-3d" + (active ? "" : " is-off")} ref={wrapRef} aria-hidden={!active}>
       <span className="twin-3d-hud" ref={hudRef} />
       <div className="twin-3d-tools">
         <button type="button" className={"twin-3d-btn" + (autoRotate ? " on" : "")} onClick={() => setAutoRotate((v) => !v)} title="Putar otomatis">

@@ -7,9 +7,12 @@ import { engine } from "@/lib/engine";
 import { inputState } from "@/lib/format";
 import { getRobot } from "@/lib/robots";
 import { homingFromTelemetry } from "@/lib/homing";
+import * as linkWatch from "@/lib/linkWatch";
+import { hmBus } from "@/lib/hm/bus";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:4000/ws";
 const DT = 0.05;
+const OFFLINE_GRACE_MS = 3000;
 
 /**
  * Live link to the backend. Incoming telemetry fills the chart buffers and
@@ -18,15 +21,30 @@ const DT = 0.05;
  */
 export default function WsProvider() {
   useEffect(() => {
+    // Putus sesaat yang langsung tersambung lagi (proxy hosting menutup
+    // socket, retry 1 s) tidak perlu membuat seluruh dashboard berkedip
+    // "Offline". Status baru turun kalau server tetap hilang > OFFLINE_GRACE_MS.
+    let offTimer: ReturnType<typeof setTimeout> | null = null;
     wsClient.onConnectionChange((c) => {
       useStore.getState().hsOpen(c);
-      useStore.getState().setWsConnected(c);
+      if (c) {
+        if (offTimer) clearTimeout(offTimer);
+        offTimer = null;
+        useStore.getState().setWsConnected(true);
+      } else if (!offTimer) {
+        offTimer = setTimeout(() => {
+          offTimer = null;
+          useStore.getState().setWsConnected(false);
+        }, OFFLINE_GRACE_MS);
+      }
     });
     wsClient.onHelloSent((ts) => useStore.getState().hsHello(ts));
     wsClient.onMessage((m) => {
       const st = useStore.getState();
       if (m.type === "telemetry") {
         engine.pushTelemetry(m);
+        linkWatch.onTelemetry(m);
+        if (m.hm) hmBus.robotTelemetry(m.robotId, m.hm, m.ts);
         st.applyTelemetryState(m.robotId, m.state === "balancing");
         st.applyHoming(m.robotId, homingFromTelemetry(m));
       } else if (m.type === "state") {
@@ -36,8 +54,11 @@ export default function WsProvider() {
         st.hsAck(m);
       } else if (m.type === "pong") {
         if (typeof m.echo === "number") st.hsRtt(Date.now() - m.echo);
+      } else if (m.type === "log") {
+        hmBus.robotLog(m.robotId, m.lines, m.dropped);
       } else if (m.type === "status") {
         st.applyStatus(m.robotId, m.connected);
+        if (!m.connected) linkWatch.onOffline(m.robotId);
       } else if (m.type === "estop") {
         st.applyEstop(m.active);
       } else if (m.type === "broker") {
@@ -68,7 +89,13 @@ export default function WsProvider() {
       }
     }, DT * 1000);
 
-    return () => clearInterval(loop);
+    // notifikasi "Trainer kit tersambung" / "Robot tersambung"
+    const linkTimer = setInterval(() => linkWatch.tick(), 250);
+
+    return () => {
+      clearInterval(loop);
+      clearInterval(linkTimer);
+    };
   }, []);
 
   return null;

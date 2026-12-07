@@ -1,7 +1,7 @@
 "use client";
 
 import { useStore } from "@/store/store";
-import { getRobot } from "@/lib/robots";
+import { getRobot, shownY } from "@/lib/robots";
 import { engine } from "@/lib/engine";
 import { fmt } from "@/lib/format";
 import StripChart, { Series } from "./StripChart";
@@ -50,28 +50,30 @@ export default function ChartsPanel({ height = 120, showToggle = true }: { heigh
   // ---- PID robots ----
   if (robot.type === "pid") {
     const buf = () => engine.getPidBuffers(useStore.getState().activeId);
-    const yMin = robot.yMin;
-    const yMax = robot.yMax;
+    const yMin = shownY(robot, robot.yMin);
+    const yMax = shownY(robot, robot.yMax);
+    const errMax = robot.yMax - robot.yMin; // error tidak ikut digeser
+    const show = (a: number[]) => (robot.yShift ? a.map((v) => shownY(robot, v)) : a);
 
     const mainRead = () => {
       const b = buf();
       const series: Series[] = b
         ? sep
-          ? [{ data: b.sp, colorVar: "--muted", width: 2.2, dash: [5, 4] }]
+          ? [{ data: show(b.sp), colorVar: "--muted", width: 2.2, dash: [5, 4] }]
           : [
-              { data: b.sp, colorVar: "--muted", width: 2, dash: [5, 4] },
-              { data: b.y, colorVar: "--teal", width: 2.2 },
+              { data: show(b.sp), colorVar: "--muted", width: 2, dash: [5, 4] },
+              { data: show(b.y), colorVar: "--teal", width: 2.2 },
             ]
         : [];
       return { series, min: yMin, max: yMax };
     };
     const actualRead = () => {
       const b = buf();
-      return { series: b ? [{ data: b.y, colorVar: "--teal", width: 2.2 }] : [], min: yMin, max: yMax };
+      return { series: b ? [{ data: show(b.y), colorVar: "--teal", width: 2.2 }] : [], min: yMin, max: yMax };
     };
     const errRead = () => {
       const b = buf();
-      return { series: b ? [{ data: b.e, colorVar: "--orange", width: 2 }] : [], min: -yMax, max: yMax };
+      return { series: b ? [{ data: b.e, colorVar: "--orange", width: 2 }] : [], min: -errMax / 2, max: errMax / 2 };
     };
     const outRead = () => {
       const b = buf();
@@ -87,8 +89,8 @@ export default function ChartsPanel({ height = 120, showToggle = true }: { heigh
       const c = s.controls[s.activeId];
       const t = engine.telemetry(s.activeId) as { actual: number };
       return sep
-        ? fmt(c.setpoint) + " " + robot.yUnit
-        : fmt(t.actual) + " " + robot.yUnit;
+        ? fmt(shownY(robot, c.setpoint)) + " " + robot.yUnit
+        : fmt(shownY(robot, t.actual)) + " " + robot.yUnit;
     };
 
     return (
@@ -120,7 +122,7 @@ export default function ChartsPanel({ height = 120, showToggle = true }: { heigh
                 className="chart-val"
                 get={() => {
                   const t = engine.telemetry(useStore.getState().activeId) as { actual: number };
-                  return fmt(t.actual) + " " + robot.yUnit;
+                  return fmt(shownY(robot, t.actual)) + " " + robot.yUnit;
                 }}
               />
             </div>

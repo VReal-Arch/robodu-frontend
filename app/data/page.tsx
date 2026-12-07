@@ -1,7 +1,7 @@
 "use client";
 
 import { useStore } from "@/store/store";
-import { getRobot } from "@/lib/robots";
+import { getRobot, shownY } from "@/lib/robots";
 import { engine } from "@/lib/engine";
 import { fmt } from "@/lib/format";
 import ChartsPanel from "@/components/ChartsPanel";
@@ -28,11 +28,11 @@ export default function DataPage() {
             <LiveValue
               get={() => {
                 const t = engine.telemetry(activeId) as { actual?: number; roll?: number };
-                return fmt(isPid ? t.actual ?? 0 : t.roll ?? 0);
+                return fmt(isPid ? shownY(robot, t.actual ?? 0) : t.roll ?? 0);
               }}
             />
           </div>
-          <div className="stat-sub">{isPid ? "setpoint " + fmt(ctrl.setpoint) : "tilt"}</div>
+          <div className="stat-sub">{isPid ? "setpoint " + fmt(shownY(robot, ctrl.setpoint)) : "tilt"}</div>
         </div>
         <div className="stat-card">
           <div className="stat-icon"><Icon name="trend" size={20} /></div>

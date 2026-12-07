@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useStore } from "@/store/store";
-import { getRobot } from "@/lib/robots";
+import { getRobot, shownY } from "@/lib/robots";
 import { engine } from "@/lib/engine";
 import { simBuf } from "@/lib/labSim";
 import { twinBus } from "@/lib/twinMap";
@@ -131,14 +131,15 @@ export default function LabChart() {
       const empty = { sp: [], y: [], u: [], roll: [], pitch: [] } as typeof simBuf;
       if (r.type === "pid") {
         const b = live ? engine.getPidBuffers(id) : none ? empty : simBuf;
-        const sp = b?.sp ?? [];
-        const y = b?.y ?? [];
+        const show = (a: number[]) => (r.yShift ? a.map((v) => shownY(r, v)) : a);
+        const sp = show(b?.sp ?? []);
+        const y = show(b?.y ?? []);
         const u = b?.u ?? [];
         draw(ref.current, [
           {
             title: r.yVar.toUpperCase(),
-            min: r.yMin,
-            max: r.yMax,
+            min: shownY(r, r.yMin),
+            max: shownY(r, r.yMax),
             series: [
               { data: sp, color: C.sp, dash: [5, 4], label: "Setpoint", unit: " " + r.yUnit, digits: 1 },
               { data: y, color: C.y, label: "Aktual", unit: " " + r.yUnit, digits: 1 },

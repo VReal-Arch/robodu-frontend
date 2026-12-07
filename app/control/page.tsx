@@ -10,6 +10,7 @@ import KitBar from "@/components/lab/KitBar";
 import Instrument from "@/components/lab/Instrument";
 import PidPanel from "@/components/lab/PidPanel";
 import HumanoidPanel from "@/components/lab/HumanoidPanel";
+import HumanoidLab from "@/components/hm/HumanoidLab";
 import Icon from "@/components/Icon";
 
 // Kontrol & Twin (gabungan Control & Tuning + Digital Twin, 2026-12-01).
@@ -45,6 +46,16 @@ export default function ControlPage() {
       else useLab.getState().setHumMode(g === "stand" || g === "balance" || g === "pose" ? g : "walk");
     }
   }, [activeId]);
+
+  // humanoid robto_v3: halaman kendali penuh seperti simulasi_urdf_irl.html (2026-12-07)
+  if (robot.type === "humanoid") {
+    return (
+      <div className="lab-page">
+        <KitBar />
+        <HumanoidLab robotId={activeId} />
+      </div>
+    );
+  }
 
   return (
     <div className="lab-page">

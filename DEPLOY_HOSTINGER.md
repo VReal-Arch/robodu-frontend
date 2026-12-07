@@ -113,3 +113,40 @@ diupload ke `public_html` (file `public/.htaccess` ikut ter-copy). Mode ini
     gait `pose`, dan `set_pid` untuk humanoid ditolak backend lama (tombol lain tetap jalan).
     Paket: `robodu-backend_humanoid-kontrol-2026-12-01.zip/.patch`; firmware master
     `robodu-master-FIX.ino` dan slave humanoid sudah diperbarui di folder masing-masing.
+- **2 Desember 2026 — perbaikan setelah uji di alat:**
+  - Twin 3D tidak lagi "patah" atau miring berlebihan setelah pindah tab kit (dulu
+    bi-rotor dan lainnya baru benar setelah refresh): pose awal model disimpan sekali.
+  - Ball & Beam: angka dari alat adalah sudut **motor/engkol** (0 = bilah datar), bukan
+    sudut bilah. Twin, gambar 2D dan simulasi menghitung sudut bilah lewat geometri
+    engkol; panel menampilkan "Sudut bilah" dan "Sudut motor".
+  - Panduan Ball & Beam disesuaikan dengan firmware baru (kalibrasi otomatis, bola di
+    ujung tidak menghentikan kit). Firmware slave Ball & Beam perlu di-flash ulang.
+  - Dashboard tidak lagi berkedip "Offline" untuk putus WebSocket sesaat (< 3 detik).
+    Panel Handshake (Settings) menampilkan berapa lama server backend sudah menyala
+    (butuh backend 2 Desember); kalau angkanya sering kembali kecil, hosting backend
+    me-restart prosesnya.
+
+- **7 Desember 2026 — kendali humanoid baru, notifikasi tersambung, perbaikan 2D/3D:**
+  - **Humanoid** di Kontrol & Twin diganti total dengan versi web dari
+    `Kendali Humanoid/simulasi_urdf_irl.html`: kembaran 3D URDF (robot ideal kuning vs
+    aktual teal, mode Tumpuk / Ideal saja, 5 sudut kamera, HUD IMU) + 6 tab: Roll, Jalan,
+    Pitch · Tier 3, IMU · Slop, 13 Servo, Monitor (Serial robot).
+  - Tiga sumber perintah: **Alat** (lewat server → Master Board → ESP-NOW ke robot),
+    **Simulasi** (mesin robto_v3 di browser, termasuk IK, balance 50 Hz, Tier 3) dan
+    **USB** (Web Serial langsung ke ESP32 robot, khusus Chrome/Edge). Halaman pindah
+    sendiri ke Alat saat robot baru tersambung, kecuali pengguna sudah memilih sumber.
+  - File baru yang **harus ikut di-upload**: `public/models/hm/robodu_urdf.json` dan
+    `robodu_urdf.bin` (±320 KB, mesh CAD 14 link). Tanpa library baru.
+  - **Notifikasi** di pojok kanan bawah: "Trainer kit tersambung" (4 kit) dan
+    "Robot tersambung" (humanoid), juga "… terputus".
+  - **2D → 3D**: model 3D tidak lagi bergeser / kosong setelah kembali dari 2D, termasuk
+    kalau ukuran jendela atau kit diganti saat 2D.
+  - Tampilan ponsel humanoid: kontrol tampilan di atas kanvas, HUD di bawah, kamera
+    mundur otomatis di layar potret.
+  - **Ball & Beam**: posisi bola dan setpoint tampil **0–27 cm dari ujung sensor**
+    (tengah 13,5 cm), bukan lagi −12..12. Hanya tampilan web: firmware dan backend tetap
+    memakai 0 = tengah, jadi tidak perlu flash ulang. Ujung 0–1,5 dan 25,5–27 cm di slider
+    diarsir karena pusat bola tidak bisa sampai ke sana.
+  - **Butuh backend 7 Desember** (`robodu-backend_humanoid-espnow-2026-12-07.zip`):
+    perintah `hm_cmd`, telemetri `hm` dan pesan `log`. Backend lama menolak `hm_cmd`;
+    halaman tetap terbuka dan mode Simulasi / USB tetap jalan.

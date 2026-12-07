@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/store/store";
-import { ROBOTS, robotsByFamily } from "@/lib/robots";
+import { ROBOTS, robotsByFamily, shownY } from "@/lib/robots";
 import { engine } from "@/lib/engine";
 import { fmt } from "@/lib/format";
 import { GAIT_CODES, MODE_INFO } from "@/lib/humanoid";
@@ -32,7 +32,7 @@ function unitLine(r: RobotConfig) {
   if (r.type === "pid") {
     return {
       state: STATE_LABEL[rx?.state ?? ""] ?? rx?.state ?? "",
-      value: `${fmt(t.actual, 1)} ${r.yUnit}`,
+      value: `${fmt(shownY(r, t.actual), 1)} ${r.yUnit}`,
       hz: `${fmt(rx?.hz ?? 0, 0)} Hz`,
     };
   }

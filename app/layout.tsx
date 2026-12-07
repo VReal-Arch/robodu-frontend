@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./lab.css";
+import "./hm.css";
 import Providers from "@/components/Providers";
 import Sidebar from "@/components/Sidebar";
 import Topbar from "@/components/Topbar";

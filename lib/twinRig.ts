@@ -1,6 +1,7 @@
 import { Object3D, Quaternion, Vector3, Mesh, BoxGeometry, MeshBasicMaterial } from "three";
 import type { TwinFamily, TwinSample } from "@/lib/twinSim";
 import { GAIT_CODES, JOINTS, type HumMode, type WalkCmd } from "@/lib/humanoid";
+import { beamFromMotor, crankPhi, PHI0 } from "@/lib/bbLinkage";
 
 // Menggerakkan sendi model 3D (GLB hasil Blender, folder public/models/twin) dari
 // sampel twin yang sama dengan gambar 2D. Nama node dan sumbu sendi sesuai
@@ -57,12 +58,33 @@ export class KitRig {
   private sm: number[] = Array(13).fill(0); // sudut sendi yang dihaluskan (mode Manual)
 
   constructor(readonly family: TwinFamily, readonly root: Object3D) {
+    // Model GLB di-cache dan dipakai ulang saat kembali ke kit yang sama. Pose rest
+    // disimpan sekali di userData; tanpa itu pose terakhir rig lama dianggap rest
+    // dan sudutnya menumpuk tiap pindah tab (twin baru benar setelah refresh).
     root.traverse((o) => {
       if (/_(joint|root|cart|pivot|ball|pin)$|^(BB|BR|LIN|ROT|HUM)_|^HUM_ch/.test(o.name)) {
-        this.j[o.name] = { node: o, q0: o.quaternion.clone(), p0: o.position.clone() };
+        const ud = o.userData as { rigQ0?: Quaternion; rigP0?: Vector3 };
+        if (!ud.rigQ0) ud.rigQ0 = o.quaternion.clone();
+        if (!ud.rigP0) ud.rigP0 = o.position.clone();
+        o.quaternion.copy(ud.rigQ0);
+        o.position.copy(ud.rigP0);
+        this.j[o.name] = { node: o, q0: ud.rigQ0, p0: ud.rigP0 };
       }
     });
     if (family === "ball_beam") this.addSetpointMarker();
+  }
+
+  /**
+   * Kembalikan semua sendi ke pose rest. Dipanggil sebelum model cache dipakai
+   * rig lain (ganti kit, Twin3D dilepas), supaya tidak ada pose sisa yang ikut
+   * terbawa: bounding box untuk bingkai kamera pun dihitung dari pose rest.
+   */
+  restore() {
+    for (const jt of Object.values(this.j)) {
+      jt.node.quaternion.copy(jt.q0);
+      jt.node.position.copy(jt.p0);
+    }
+    this.root.updateMatrixWorld(true);
   }
 
   private rot(name: string, axis: Axis, rad: number) {
@@ -89,6 +111,8 @@ export class KitRig {
   private addSetpointMarker() {
     const beam = this.j.BB_beam_joint?.node;
     if (!beam) return;
+    const old = beam.getObjectByName("BB_setpoint_marker");
+    if (old instanceof Mesh) { this.spMarker = old; return; }
     const m = new Mesh(
       new BoxGeometry(0.0016, 0.03, 0.0012),
       new MeshBasicMaterial({ color: 0x8ff5ea, transparent: true, opacity: 0.85, depthWrite: false }),
@@ -113,9 +137,10 @@ export class KitRig {
 
   // ---------------------------------------------------------------- Ball & Beam
   // actual = posisi bola (cm, 0 = tengah bilah, + = menjauhi sensor ToF di ujung kanan)
-  // output = sudut bilah (°, + = ujung kiri naik / sisi sensor turun)
+  // output = sudut MOTOR/engkol (°, 0 = bilah datar, + = ujung engkol naik). Sudut
+  // bilah jauh lebih kecil (±4° untuk motor -6..20°), dihitung dari geometri engkol.
   private ballBeam({ s, setpoint }: RigInput) {
-    const th = clamp(s.output, -10, 22) * D2R;
+    const th = beamFromMotor(s.output) * D2R;
     this.rot("BB_beam_joint", "Y", th);
     this.rot("BB_crank_joint", "Y", -(crankPhi(th) - PHI0));
     // penggaris 0..27 cm, tengah bilah = 13,5 cm; sensor di sisi 27 cm
@@ -250,17 +275,3 @@ export class KitRig {
     }
   }
 }
-
-// ---------------------------------------------------------------- engkol Ball & Beam
-// Sama dengan bb_pose() di 3D_Trainer_Kit/scripts/ballbeam.py (satuan mm, bidang XZ Blender).
-const BB = { PIV: [220, 170], MC: [-236, 146.7], CR: 74.3, CL: 83.7, PIN: [-374, -18.6] } as const;
-function crankPhi(th: number) {
-  const bx = BB.PIV[0] + BB.PIN[0] * Math.cos(th) + BB.PIN[1] * Math.sin(th);
-  const bz = BB.PIV[1] - BB.PIN[0] * Math.sin(th) + BB.PIN[1] * Math.cos(th);
-  const dx = bx - BB.MC[0];
-  const dz = bz - BB.MC[1];
-  const dd = Math.hypot(dx, dz);
-  const k = (BB.CR ** 2 + dd ** 2 - BB.CL ** 2) / (2 * BB.CR);
-  return Math.atan2(dz, dx) - Math.acos(clamp(k / dd, -1, 1));
-}
-const PHI0 = crankPhi(0);

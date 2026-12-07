@@ -16,6 +16,8 @@ export default function RangeField({
   value,
   min,
   max,
+  lo = min,
+  hi = max,
   step,
   digits = 1,
   live = false,
@@ -29,6 +31,10 @@ export default function RangeField({
   value: number;
   min: number;
   max: number;
+  /** Batas nilai yang boleh dipilih kalau lebih sempit dari skala min..max
+   *  (bagian di luarnya tetap tampil di track, diarsir). */
+  lo?: number;
+  hi?: number;
   step: number;
   digits?: number;
   live?: boolean;
@@ -48,7 +54,7 @@ export default function RangeField({
     if (!editing.current) setText(fmt(value, digits));
   }, [value, digits]);
 
-  const clamp = (v: number) => Math.max(min, Math.min(max, v));
+  const clamp = (v: number) => Math.max(lo, Math.min(hi, v));
   const commit = (v: number) => {
     const c = clamp(v);
     setDraft(c);
@@ -61,7 +67,8 @@ export default function RangeField({
     commit(draft);
   };
   const dirty = !live && Math.abs(draft - value) > 1e-9;
-  const pct = ((draft - min) / (max - min || 1)) * 100;
+  const at = (v: number) => ((v - min) / (max - min || 1)) * 100;
+  const pct = at(draft);
 
   return (
     <div className={"rf" + (disabled ? " rf-off" : "") + (dirty ? " rf-dirty" : "")}>
@@ -96,7 +103,7 @@ export default function RangeField({
           {unit && <i>{unit}</i>}
         </span>
       </div>
-      <div className="rf-track" style={{ ["--p" as string]: pct + "%" }}>
+      <div className="rf-track" style={{ ["--p" as string]: pct + "%", ["--lo" as string]: at(lo) + "%", ["--hi" as string]: at(hi) + "%" }}>
         <input
           id={id}
           type="range"
@@ -111,7 +118,7 @@ export default function RangeField({
           onBlur={endDrag}
           onKeyUp={() => commit(draft)}
           onChange={(e) => {
-            const v = parseFloat(e.target.value);
+            const v = clamp(parseFloat(e.target.value));
             setDraft(v);
             setText(fmt(v, digits));
             if (live) onCommit(v);

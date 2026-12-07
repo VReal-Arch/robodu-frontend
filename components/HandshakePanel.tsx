@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useStore } from "@/store/store";
-import { displayName, getRobot } from "@/lib/robots";
+import { displayName, getRobot, shownY } from "@/lib/robots";
 import { engine } from "@/lib/engine";
 import { fmt } from "@/lib/format";
 
@@ -21,6 +21,13 @@ interface Step {
 }
 
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+
+// Uptime server dibulatkan supaya mudah dibaca; kecil terus = server sering di-restart.
+function uptimeText(sec: number) {
+  if (sec < 120) return `${sec} detik`;
+  if (sec < 7200) return `${Math.round(sec / 60)} menit`;
+  return `${Math.round(sec / 3600)} jam`;
+}
 
 export default function HandshakePanel({ compact = false }: { compact?: boolean }) {
   const [, tick] = useState(0);
@@ -58,7 +65,9 @@ export default function HandshakePanel({ compact = false }: { compact?: boolean 
     arah: "Server → Browser",
     judul: "HELLO_ACK",
     detail: hs.ack
-      ? `${hs.ack.server} ${hs.ack.version} · watchdog ${hs.ack.watchdogMs} ms · ${hs.ack.robotsOnline}/${hs.ack.robotsTotal} robot online ${ms(hs.ackAt)}`
+      ? `${hs.ack.server} ${hs.ack.version} · watchdog ${hs.ack.watchdogMs} ms · ${hs.ack.robotsOnline}/${hs.ack.robotsTotal} robot online` +
+        (hs.ack.uptimeS !== undefined ? ` · server menyala ${uptimeText(hs.ack.uptimeS)}` : "") +
+        ` ${ms(hs.ackAt)}`
       : ackLate
       ? "tidak dibalas: backend versi lama (handshake tetap jalan lewat snapshot)"
       : "menunggu balasan",
@@ -108,8 +117,8 @@ export default function HandshakePanel({ compact = false }: { compact?: boolean 
         sync === null
           ? "—"
           : sync
-          ? `sama: sp ${fmt(rx!.setpoint)} · Kp ${fmt(rx!.pid!.kp, 2)} Ki ${fmt(rx!.pid!.ki, 2)} Kd ${fmt(rx!.pid!.kd, 2)}`
-          : `beda: alat sp ${fmt(rx!.setpoint)} Kp ${fmt(rx!.pid!.kp, 2)} · web sp ${fmt(ctrl.setpoint)} Kp ${fmt(ctrl.pid.kp, 2)}`,
+          ? `sama: sp ${fmt(shownY(robot, rx!.setpoint))} · Kp ${fmt(rx!.pid!.kp, 2)} Ki ${fmt(rx!.pid!.ki, 2)} Kd ${fmt(rx!.pid!.kd, 2)}`
+          : `beda: alat sp ${fmt(shownY(robot, rx!.setpoint))} Kp ${fmt(rx!.pid!.kp, 2)} · web sp ${fmt(shownY(robot, ctrl.setpoint))} Kp ${fmt(ctrl.pid.kp, 2)}`,
       st: sync === null ? "wait" : sync ? "ok" : "info",
     });
   }

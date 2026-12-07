@@ -9,6 +9,7 @@
 // perlu tahu apakah datanya dari alat atau dari simulasi.
 
 import { GAIT_CODES, type HumMode } from "@/lib/humanoid";
+import { beamFromMotor } from "./bbLinkage";
 
 export type TwinFamily = "ball_beam" | "bi_rotor" | "lin_pend" | "rot_pend" | "humanoid";
 
@@ -49,8 +50,8 @@ export const PARAM = {
   ball_beam: {
     halfBeamCm: 13.5, // [ukur] bilah 27 cm
     rollFactor: 5 / 7, // [kira] bola pejal di permukaan datar
-    angleMin: -6, // [ukur] penahan bawah
-    angleMax: 20, // [ukur]
+    angleMin: -6, // [ukur] sudut MOTOR, penahan bawah (bilah ~-1,4°)
+    angleMax: 20, // [ukur] sudut motor (bilah ~4°, lewat engkol)
     rateDps: 48, // [ukur] pembatas laju sudut firmware
   },
   bi_rotor: {
@@ -113,8 +114,9 @@ class BallBeamSim implements TwinSim {
     target = clamp(target, P.angleMin, P.angleMax);
     const maxStep = P.rateDps * dt;
     this.ang += clamp(target - this.ang, -maxStep, maxStep);
-    // sudut positif membuat bola menggelinding ke arah sensor (posisi negatif)
-    const a = -P.rollFactor * 981 * Math.sin(this.ang * D2R) - 0.3 * this.v;
+    // sudut motor -> sudut bilah lewat engkol; bilah positif membuat bola
+    // menggelinding ke arah sensor (posisi negatif)
+    const a = -P.rollFactor * 981 * Math.sin(beamFromMotor(this.ang) * D2R) - 0.3 * this.v;
     this.v += a * dt;
     this.x += this.v * dt;
     if (this.x > P.halfBeamCm) { this.x = P.halfBeamCm; this.v = Math.min(0, -0.2 * this.v); }

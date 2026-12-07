@@ -11,8 +11,10 @@ type TypeConfig = PidType | HumType;
 const TYPES: TypeConfig[] = [
   {
     family: "ball_beam", name: "Ball & Beam", icon: "⚪", type: "pid",
-    yVar: "Posisi bola", yUnit: "cm", yMin: -15, yMax: 15, setMin: -12, setMax: 12, setStep: 1,
-    uVar: "Sudut bilah", uUnit: "°", uMax: 22,
+    // Firmware & backend: posisi 0 = tengah bilah, setpoint -12..12 (pusat bola
+    // tidak bisa sampai ujung). Web menampilkannya 0–27 cm dari ujung sensor.
+    yVar: "Posisi bola", yUnit: "cm", yMin: -13.5, yMax: 13.5, yShift: 13.5, setMin: -12, setMax: 12, setStep: 1,
+    uVar: "Sudut motor", uUnit: "°", uMax: 22,
     plant: { unstable: 0, ctrl: 1.6, damp: 0.35, vMax: 70, iMax: 40 },
     pidDef: { kp: 1.4, ki: 0.01, kd: 0.75 }, pidMax: { kp: 30, ki: 5, kd: 15 }, dist: 7,
   },
@@ -62,6 +64,16 @@ export function getRobot(id: RobotId): RobotConfig {
 
 export function isPid(r: RobotConfig): r is PidRobotConfig {
   return r.type === "pid";
+}
+
+/** Nilai alat -> angka yang ditampilkan (Ball & Beam: 0–27 cm dari ujung sensor). */
+export function shownY(r: RobotConfig, v: number): number {
+  return r.type === "pid" && r.yShift ? v + r.yShift : v;
+}
+
+/** Kebalikan shownY: angka yang digeser/diketik pengguna -> nilai untuk alat. */
+export function deviceY(r: RobotConfig, v: number): number {
+  return r.type === "pid" && r.yShift ? v - r.yShift : v;
 }
 
 /** "Humanoid Platform · Unit 2" */

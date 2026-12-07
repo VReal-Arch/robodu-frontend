@@ -1,5 +1,6 @@
 import { RobotFamily } from "./types";
 import { TwinSample } from "./twinSim";
+import { beamFromMotor } from "./bbLinkage";
 
 // Arti 4 angka di paket 17 byte slave, per kit. Sumber: firmware slave di
 // "Firmware Slave Fix/" (lihat juga SPESIFIKASI_TRAINER_KIT.md bagian Telemetri).
@@ -14,12 +15,15 @@ export interface SensorRow {
   kind: SensorKind;
   unit: string;
   digits: number;
+  /** Nilai turunan (tidak dikirim alat), dihitung dari sampel. */
+  calc?: (s: TwinSample) => number;
 }
 
 export const SENSOR_MAP: Record<RobotFamily, SensorRow[]> = {
   ball_beam: [
     { key: "actual", offset: 0, label: "Posisi bola", sensor: "VL53L1X (time-of-flight)", kind: "ToF", unit: "cm", digits: 1 },
-    { key: "output", offset: 4, label: "Sudut bilah (perintah)", sensor: "Stepper NEMA17, 8,89 langkah/°", kind: "Aktuator", unit: "°", digits: 1 },
+    { key: "output", offset: 4, label: "Sudut bilah", sensor: "Dihitung dari sudut motor lewat engkol", kind: "Aktuator", unit: "°", digits: 1, calc: (s) => beamFromMotor(s.output) },
+    { key: "output", offset: 4, label: "Sudut motor", sensor: "Stepper NEMA17 + engkol, 0 = bilah datar (hasil kalibrasi)", kind: "Aktuator", unit: "°", digits: 1 },
   ],
   bi_rotor: [
     { key: "actual", offset: 0, label: "Sudut batang", sensor: "BNO055 fusi NDOF", kind: "IMU", unit: "°", digits: 1 },

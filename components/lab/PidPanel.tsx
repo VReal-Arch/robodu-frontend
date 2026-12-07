@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useStore, canControl } from "@/store/store";
 import { useLab } from "@/store/lab";
-import { getRobot } from "@/lib/robots";
+import { getRobot, shownY, deviceY } from "@/lib/robots";
 import { fmt } from "@/lib/format";
 import type { PID } from "@/lib/types";
 import * as act from "@/lib/labActions";
@@ -40,6 +40,10 @@ export default function PidPanel() {
   const pid = sim ? simPid : ctrl.pid;
   const mine = presets.filter((p) => p.robotId === activeId);
   const isDefault = GAIN_ROWS.every((r) => Math.abs(pid[r.key] - robot.pidDef[r.key]) < 1e-9);
+  // Angka di panel = angka tampilan; alat tetap menerima nilai aslinya (deviceY).
+  // Kit dengan yShift (Ball & Beam) menampilkan seluruh bilah di slider.
+  const show = (v: number) => shownY(robot, v);
+  const fullBeam = robot.yShift !== undefined;
 
   return (
     <>
@@ -53,24 +57,32 @@ export default function PidPanel() {
         <RangeField
           label="Target"
           unit={robot.yUnit}
-          value={sp}
-          min={robot.setMin}
-          max={robot.setMax}
+          value={show(sp)}
+          min={show(fullBeam ? robot.yMin : robot.setMin)}
+          max={show(fullBeam ? robot.yMax : robot.setMax)}
+          lo={show(robot.setMin)}
+          hi={show(robot.setMax)}
           step={robot.setStep / 2}
           live={sim}
           disabled={off}
-          marks={[0]}
-          onCommit={act.setSetpoint}
+          marks={[show(0)]}
+          onCommit={(v) => act.setSetpoint(deviceY(robot, v))}
         />
         <div className="chip-row">
           {[robot.setMin / 2, 0, robot.setMax / 2].map((v) => (
-            <button key={v} className={"chip-btn" + (Math.abs(sp - v) < 1e-9 ? " on" : "")} disabled={off} onClick={() => act.setSetpoint(v)}>
-              {fmt(v, 0)} {robot.yUnit}
+            <button key={v} className={"chip-btn" + (Math.abs(sp - v) < 1e-9 ? " on" : "")} disabled={off} onClick={() => act.setSetpoint(v)} title={v === 0 ? "Tengah" : undefined}>
+              {fmt(show(v), Number.isInteger(show(v)) ? 0 : 1)} {robot.yUnit}
             </button>
           ))}
           <button className="chip-btn" disabled={off} onClick={() => act.setSetpoint(sp - robot.setStep)} aria-label="Kurangi setpoint">−{robot.setStep}</button>
           <button className="chip-btn" disabled={off} onClick={() => act.setSetpoint(sp + robot.setStep)} aria-label="Tambah setpoint">+{robot.setStep}</button>
         </div>
+        {fullBeam && (
+          <p className="panel-note">
+            Diukur dari ujung sensor (0) sampai ujung seberang ({fmt(robot.yMax - robot.yMin, 0)} {robot.yUnit}). Bagian abu-abu di
+            ujung tidak bisa dicapai pusat bola.
+          </p>
+        )}
         {!sim && (
           <details className="more">
             <summary>Masukan setpoint lain (keyboard, gamepad)</summary>

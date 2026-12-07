@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useStore } from "@/store/store";
 import { useLab } from "@/store/lab";
-import { getRobot, displayName } from "@/lib/robots";
+import { getRobot, displayName, shownY } from "@/lib/robots";
 import { engine } from "@/lib/engine";
 import { fmt } from "@/lib/format";
 import { createSim, stepSim, type TwinSample, type TwinSim, type TwinFamily } from "@/lib/twinSim";
@@ -66,6 +66,12 @@ export default function Instrument() {
   const tRef = useRef(0);
   const [src, setSrc] = useState<Src>("sim");
   const [fail3d, setFail3d] = useState("");
+  // Twin3D dipasang sekali begitu tampilan 3D pernah dibuka, lalu dibiarkan hidup
+  // (disembunyikan saat 2D) supaya pindah 2D <-> 3D tidak membuat ulang renderer.
+  const [used3d, setUsed3d] = useState(view === "3d");
+  useEffect(() => {
+    if (view === "3d") setUsed3d(true);
+  }, [view]);
   const roRefs = useRef<(HTMLElement | null)[]>([]);
   const hzRef = useRef<HTMLSpanElement>(null);
 
@@ -136,10 +142,11 @@ export default function Instrument() {
         const rows = readoutRows(r.family as TwinFamily);
         rows.forEach((row, i) => {
           const el = roRefs.current[i];
-          if (el) el.textContent = next === "wait" ? "—" : fmt(shown.current[row.key], row.digits);
+          const raw = row.calc ? row.calc(shown.current) : shown.current[row.key];
+          if (el) el.textContent = next === "wait" ? "—" : fmt(row.key === "actual" ? shownY(r, raw) : raw, row.digits);
         });
         const spEl = roRefs.current[3];
-        if (spEl && r.type === "pid") spEl.textContent = fmt(L.target === "sim" ? L.simSp : S.controls[id].setpoint, 1);
+        if (spEl && r.type === "pid") spEl.textContent = fmt(shownY(r, L.target === "sim" ? L.simSp : S.controls[id].setpoint), 1);
         if (hzRef.current) {
           const rx = engine.rxInfo(id);
           hzRef.current.textContent =
@@ -228,14 +235,15 @@ export default function Instrument() {
       </div>
 
       <div className="inst-stage">
-        {view === "3d" && !fail3d ? (
-          <Twin3D family={family} read={read3d} onFail={setFail3d} />
-        ) : (
+        {used3d && !fail3d && (
+          <Twin3D family={family} read={read3d} onFail={setFail3d} active={view === "3d"} />
+        )}
+        {(view === "2d" || !!fail3d) && (
           <Svg2D family={family} shown={shown} tRef={tRef} label={"Twin 2D " + robot.name} />
         )}
         <dl className="inst-ro">
           {rows.map((r, i) => (
-            <div key={r.key}>
+            <div key={r.label}>
               <dt>{r.label}</dt>
               <dd><span ref={(el) => { roRefs.current[i] = el; }}>—</span><small>{r.unit}</small></dd>
             </div>

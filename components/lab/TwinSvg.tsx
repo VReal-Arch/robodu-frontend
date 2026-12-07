@@ -1,6 +1,7 @@
 "use client";
 
 import { PARAM, type TwinSample, type TwinFamily } from "@/lib/twinSim";
+import { beamFromMotor } from "@/lib/bbLinkage";
 
 // Tampilan 2D (skema) tiap kit, viewBox 600 x 300. Dipakai saat tampilan 2D
 // dipilih atau WebGL tidak tersedia.
@@ -10,8 +11,8 @@ const D2R = Math.PI / 180;
 function BallBeamView({ s, sp }: { s: TwinSample; sp: number }) {
   const pxPerCm = 16;
   const half = PARAM.ball_beam.halfBeamCm * pxPerCm;
-  // sudut positif = sisi sensor (kiri) turun, bola menggelinding ke sensor
-  const ang = -s.output;
+  // output = sudut motor; bilah positif = sisi sensor (kiri) turun, bola ke sensor
+  const ang = -beamFromMotor(s.output);
   const ballX = s.actual * pxPerCm;
   return (
     <g>
@@ -21,6 +22,8 @@ function BallBeamView({ s, sp }: { s: TwinSample; sp: number }) {
         <rect x={-half - 20} y={-6} width={2 * half + 40} height={12} fill="var(--t2)" />
         <rect x={-half - 40} y={-22} width={22} height={22} fill="var(--blue)" />
         <text x={-half - 29} y={-28} textAnchor="middle" className="twin-tag">ToF</text>
+        <text x={-half} y={24} textAnchor="middle" className="twin-tag">0</text>
+        <text x={half} y={24} textAnchor="middle" className="twin-tag">{2 * PARAM.ball_beam.halfBeamCm} cm</text>
         <line x1={sp * pxPerCm} x2={sp * pxPerCm} y1={-34} y2={-8} stroke="var(--sig)" strokeWidth={2} strokeDasharray="4 3" />
         <circle cx={ballX} cy={-6 - 13} r={13} fill="var(--teal)" />
       </g>

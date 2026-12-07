@@ -95,6 +95,8 @@ interface State {
   sendJoints: (id: RobotId, joints: number[]) => void;
   /** Humanoid mode Walking: arah, kecepatan, tinggi langkah (persen). */
   sendWalk: (id: RobotId, walk: { vx: number; vy: number; wz: number; speed: number; step: number }) => void;
+  /** Humanoid robto_v3: satu baris perintah Serial (walk_rl, "kp_r 2.4", stop, ...). */
+  sendHmCmd: (id: RobotId, line: string) => void;
 
   // driven by the backend (no command sent)
   setWsConnected: (c: boolean) => void;
@@ -231,6 +233,7 @@ export const useStore = create<State>((set, get) => ({
   },
   sendJoints: (id, joints) => sendCmd(id, "set_joints", { joints }),
   sendWalk: (id, walk) => sendCmd(id, "set_walk", { walk }),
+  sendHmCmd: (id, line) => sendCmd(id, "hm_cmd", { line }),
 
   setWsConnected: (c) => {
     const was = get().wsConnected;

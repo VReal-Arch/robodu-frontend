@@ -31,6 +31,9 @@ export interface PidRobotConfig {
   yUnit: string;
   yMin: number;
   yMax: number;
+  /** Geser tampilan: angka yang dilihat pengguna = nilai alat + yShift. Alat,
+   *  backend & simulasi tetap memakai nilai asli (Ball & Beam: 0 = tengah bilah). */
+  yShift?: number;
   setMin: number;
   setMax: number;
   setStep: number;
@@ -105,7 +108,8 @@ export interface ModalSpec {
 export type CommandAction =
   | "set_setpoint" | "set_pid" | "start" | "stop" | "estop" | "set_gait" | "homing"
   | "set_joints" // humanoid: 13 sudut sendi, kanal 1..13
-  | "set_walk"; // humanoid: arah & kecepatan jalan
+  | "set_walk" // humanoid: arah & kecepatan jalan
+  | "hm_cmd"; // humanoid robto_v3 (2026-12-07): satu baris perintah teks, mis. "walk_rl", "kp_r 2.4"
 
 export interface TelemetryMsg {
   type: "telemetry";
@@ -122,6 +126,38 @@ export interface TelemetryMsg {
   /** Only sent by kits that must be homed before start (e.g. rot_pend). */
   homed?: boolean;
   homingFailed?: boolean;
+  /** 2026-12-07: slave alat terdengar oleh Master Board (ESP-NOW). Master lama tidak mengirim. */
+  link?: boolean;
+  /** 2026-12-07: telemetri lengkap humanoid robto_v3 (angka bulat berskala, lihat HmTelemetry). */
+  hm?: HmTelemetry;
+}
+
+/**
+ * Telemetri humanoid dari Master Board (struct en_hmtel di firmware).
+ * c x0,1 deg; a x0,01 deg; r x0,1 deg/s; q x1e-4; p/l/k x0,1 mm.
+ */
+export interface HmTelemetry {
+  v: number;
+  m: number; // mode: 0 idle, 1 walk, 2 walk_rl, 3 march, 4 balance, 5 balance_cp, 6 imu_stream
+  f: number; // bit: 1 imu ok, 2 imu sim, 4 imu_wait, 8 autostep, 16 backlash, 32 sibuk, 64 usb, 128 jatuh
+  w: number; // progres IMU konstan 0..100, 255 = tidak menunggu
+  n: number; // siklus
+  c: number[];
+  a: number[];
+  r: number[];
+  q: number[];
+  p: number[];
+  l: number[];
+  k: number[];
+}
+
+/** 2026-12-07: baris keluaran Serial robot (humanoid), lewat robodu/<id>/log. */
+export interface LogMsg {
+  type: "log";
+  robotId: RobotId;
+  ts: number;
+  lines: string[];
+  dropped?: number;
 }
 
 export interface CommandMsg {
@@ -137,6 +173,8 @@ export interface CommandMsg {
     gait?: Gait;
     joints?: number[];
     walk?: { vx: number; vy: number; wz: number; speed: number; step: number };
+    /** hm_cmd: satu baris perintah robto_v3 (sama dengan Serial Monitor). */
+    line?: string;
   };
 }
 
@@ -151,6 +189,7 @@ export interface PublicRobotState {
 
 export type ServerMsg =
   | TelemetryMsg
+  | LogMsg
   | { type: "state"; robots: Record<string, PublicRobotState> }
   | { type: "status"; robotId: RobotId; connected: boolean }
   | { type: "estop"; active: boolean }
@@ -169,6 +208,9 @@ export interface HelloAckMsg {
   robotsOnline: number;
   robotsTotal: number;
   watchdogMs: number;
+  /** Detik sejak proses backend start (backend 2026-12-02). */
+  uptimeS?: number;
+  startedAt?: string;
 }
 
 /** Langkah handshake web <-> server <-> broker <-> master board <-> kit. */
