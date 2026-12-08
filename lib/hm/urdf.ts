@@ -186,24 +186,12 @@ export function computeGrounded(
   let quat: [number, number, number, number];
 
   if (mode === "actual") {
+    // model aktual = sikap IMU robot (nilai telemetri terakhir; overlay "menunggu" menutupinya saat basi)
     const vis = opts.flipActualRoll ? -1 : 1;
-    if (eng.live) {
-      pitch = st.imuPitch * DEG2RAD;
-      roll = vis * st.imuRoll * DEG2RAD;
-      yaw = st.imuYaw * DEG2RAD;
-      quat = vis === 1 ? [...st.quat] : eulerRPYToQuat(roll, pitch, yaw);
-    } else {
-      // tanpa IMU asli: visualisasi sag backlash + slider dorongan
-      const single = Math.abs(wL - wR);
-      const slopDir = wL > wR ? 1 : -1;
-      const rDeg = roll * RAD2DEG + slopDir * cfg.simSlopDeg * single + vis * st.simDisturbRoll;
-      const pDeg = pitch * RAD2DEG + cfg.simSlopDeg * 0.45 * single + st.simDisturbPitch;
-      const yDeg = cfg.imuYawSign * st.simDisturbYaw;
-      pitch = pDeg * DEG2RAD;
-      roll = rDeg * DEG2RAD;
-      yaw = yDeg * DEG2RAD;
-      quat = eulerRPYToQuat(roll, pitch, yaw);
-    }
+    pitch = st.imuPitch * DEG2RAD;
+    roll = vis * st.imuRoll * DEG2RAD;
+    yaw = st.imuYaw * DEG2RAD;
+    quat = vis === 1 ? [...st.quat] : eulerRPYToQuat(roll, pitch, yaw);
   } else {
     quat = eulerRPYToQuat(roll, pitch, 0);
   }
@@ -261,13 +249,12 @@ export function computeGrounded(
   };
 }
 
-export type ViewMode = "split" | "overlay" | "ideal";
+/** Simulasi = model ideal saja; Alat / USB (real-time) = model aktual saja. */
+export type ViewMode = "ideal" | "actual";
 export interface HmFrame {
-  ideal: Grounded;
-  actual: Grounded;
+  view: ViewMode;
+  model: Grounded;
 }
-
-export const SPLIT_Y = 0.135;
 
 /** Satu frame tampilan: FK dari sudut servo aktif + odometri jejak maju. */
 export function computeFrame(eng: HmEngine, joints: UrdfJoint[], view: ViewMode, opts: FrameOpts): HmFrame {
@@ -284,9 +271,5 @@ export function computeFrame(eng: HmEngine, joints: UrdfJoint[], view: ViewMode,
   st.prevSupportSide = supp;
   st.prevRelSwingX = relSwingX;
 
-  const split = view === "split";
-  return {
-    ideal: computeGrounded(eng, T_base, "ideal", split ? -SPLIT_Y : 0, opts),
-    actual: computeGrounded(eng, T_base, "actual", split ? SPLIT_Y : 0, opts),
-  };
+  return { view, model: computeGrounded(eng, T_base, view, 0, opts) };
 }

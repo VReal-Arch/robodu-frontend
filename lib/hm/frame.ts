@@ -4,11 +4,11 @@ import type { HmFrame } from "./urdf";
 // tanpa menghitung FK dua kali.
 export interface FrameInfo {
   frame: HmFrame;
-  /** sikap aktual: IMU robot saat live, selain itu hasil simulasi slop */
-  actP: number;
-  actR: number;
-  actY: number;
-  actQ: [number, number, number, number];
+  /** IMU: robot asli (Alat / USB) atau slider dorongan (Simulasi), derajat */
+  imuP: number;
+  imuR: number;
+  imuY: number;
+  imuQ: [number, number, number, number];
 }
 
 const fns = new Set<(f: FrameInfo) => void>();

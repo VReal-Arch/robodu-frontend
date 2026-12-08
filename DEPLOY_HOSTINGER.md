@@ -150,3 +150,25 @@ diupload ke `public_html` (file `public/.htaccess` ikut ter-copy). Mode ini
   - **Butuh backend 7 Desember** (`robodu-backend_humanoid-espnow-2026-12-07.zip`):
     perintah `hm_cmd`, telemetri `hm` dan pesan `log`. Backend lama menolak `hm_cmd`;
     halaman tetap terbuka dan mode Simulasi / USB tetap jalan.
+- **8 Desember 2026 — kendali humanoid disederhanakan (permintaan tim):**
+  - Panggung 3D hanya satu robot: **Simulasi** = model ideal (kuning), **Alat / USB**
+    (real-time) = model aktual dari IMU & servo robot (teal). Tampilan "ideal vs aktual",
+    "Tumpuk", visualisasi slop/backlash dan kartu "Selisih" dihapus. Tombol HIL dihapus.
+  - Tab baru: **Utama** (tombol Balance & Stop, PID balance 2 blok Pitch | Roll, grafik roll,
+    tuning roll), **Jalan** (Walk & Stop; gerak lain, uji per fase dan tuning langkah di
+    "Pengaturan lanjutan"), **IMU** (Tare nol `imu_zero`, Scan I2C `imu_scan`), **13 Servo**,
+    **Monitor**. Tab Tier 3 dihapus kecuali mode balance.
+  - Tidak perlu backend atau firmware baru dibanding versi 7 Desember.
+- **8 Desember 2026 (sore) — suku I balance + Tier 3 mati:**
+  - PID balance sekarang benar-benar PID: slider **Ki** di blok Pitch dan Roll
+    (`ki_p`, `ki_r`, 0–2, default 0 = mati). Simulasi memakai rumus yang sama dengan
+    firmware (anti-windup 8 mm pitch / 4 mm roll, reset saat Balance/Stop/Tare nol).
+  - Kp & Kd roll sekarang benar-benar menggeser pinggul saat balance (di robto_v3 asli
+    keduanya saling hapus dengan posisi telapak dan tidak berpengaruh). Bisa dimatikan
+    dengan toggle "Pinggul ikut PID roll" (`roll_com`) di Tuning roll › Kalibrasi arah
+    servo & IMU. Catatan di bawah blok Roll mengikuti keadaannya.
+  - Kalau robot masih memakai firmware lama, kartu PID menampilkan peringatan
+    "Firmware di robot belum punya suku I" setelah tombol Sinkron.
+  - Langkah otomatis Tier 3 mati secara default, di simulasi maupun firmware.
+  - **Perlu flash ulang slave humanoid** (`Firmware Slave Fix/Humanoid/robodu_slave_humanoid`)
+    supaya Ki dan Tier 3 OFF berlaku di robot. Backend dan Master Board tidak berubah.

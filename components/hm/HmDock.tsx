@@ -3,17 +3,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { hm } from "@/lib/hm/engine";
 import { SERVO_HOME, SERVO_META, SERVO_SAFE_MAX, SERVO_SAFE_MIN } from "@/lib/hm/kin";
-import { BAL_SLIDERS, GAIT_SLIDERS, IMU_SLIDERS, ROLL_SLIDERS, decimalsOf, type HmSlider } from "@/lib/hm/sliders";
+import { GAIT_SLIDERS, IMU_GATE_SLIDERS, PID_PITCH, PID_ROLL, ROLL_SLIDERS, decimalsOf, type HmSlider } from "@/lib/hm/sliders";
 import { useHmTick, useHmVersion } from "@/lib/hm/useHm";
+import { onFrame } from "@/lib/hm/frame";
+import { HM_FLAG } from "@/lib/hm/engine";
 import RangeField from "@/components/ui/RangeField";
 import RollScope from "./RollScope";
 
-type TabKey = "roll" | "gait" | "bal" | "imu" | "servo" | "log";
+type TabKey = "main" | "gait" | "imu" | "servo" | "log";
 const TABS: { k: TabKey; label: string }[] = [
-  { k: "roll", label: "Roll" },
+  { k: "main", label: "Utama" },
   { k: "gait", label: "Jalan" },
-  { k: "bal", label: "Pitch · Tier 3" },
-  { k: "imu", label: "IMU · Slop" },
+  { k: "imu", label: "IMU" },
   { k: "servo", label: "13 Servo" },
   { k: "log", label: "Monitor" },
 ];
@@ -21,10 +22,20 @@ const TABS: { k: TabKey; label: string }[] = [
 type Tone = "go" | "sig" | "stop" | "quiet" | "ink";
 
 /** Satu tombol perintah robto_v3. Perintah Serial-nya ditampilkan kecil supaya mudah dipelajari. */
-function Cmd({ cmd, children, tone = "quiet", wide, disabled, title }: { cmd: string; children: ReactNode; tone?: Tone; wide?: boolean; disabled?: boolean; title?: string }) {
+function Cmd({ cmd, children, tone = "quiet", wide, big, active, disabled, title }: { cmd: string; children: ReactNode; tone?: Tone; wide?: boolean; big?: boolean; active?: boolean; disabled?: boolean; title?: string }) {
   return (
-    <button type="button" className={`hm-btn hm-${tone}${wide ? " wide" : ""}`} disabled={disabled} title={title} onClick={() => void hm.send(cmd)}>
-      <span>{children}</span>
+    <button
+      type="button"
+      className={`hm-btn hm-${tone}${wide ? " wide" : ""}${big ? " big" : ""}${active ? " on" : ""}`}
+      aria-pressed={active === undefined ? undefined : active}
+      disabled={disabled}
+      title={title}
+      onClick={() => void hm.send(cmd)}
+    >
+      <span>
+        {active !== undefined && <i className="hm-led" aria-hidden />}
+        {children}
+      </span>
       <code>{cmd}</code>
     </button>
   );
@@ -84,19 +95,6 @@ function Sliders({ items, disabled }: { items: HmSlider[]; disabled: boolean }) 
   );
 }
 
-function HilButton({ big }: { big?: boolean }) {
-  const on = hm.st.hil;
-  return (
-    <button type="button" className={"hm-btn hm-hil" + (on ? " on" : "") + (big ? " wide" : "")} aria-pressed={on} onClick={() => hm.setHil(!on, true)}>
-      <span>
-        <i className="hm-led" aria-hidden />
-        HIL: IMU robot → simulasi ideal <b>{on ? "ON" : "OFF"}</b>
-      </span>
-      {big && <small>Servo robot diam; kemiringan IMU fisik menggerakkan robot kuning.</small>}
-    </button>
-  );
-}
-
 function Disturb({ which, disabled }: { which: ("p" | "r" | "y")[]; disabled: boolean }) {
   useHmVersion();
   const st = hm.st;
@@ -120,125 +118,185 @@ function Disturb({ which, disabled }: { which: ("p" | "r" | "y")[]; disabled: bo
 }
 
 // ------------------------------------------------------------------- tab
-function TabRoll({ dis }: { dis: boolean }) {
+/** Blok PID balance: pitch dan roll berdampingan. */
+function PidBlock({ title, axis, items, dis, foot }: { title: string; axis: string; items: HmSlider[]; dis: boolean; foot?: string }) {
+  return (
+    <div className="hm-pid-block" data-axis={axis}>
+      <div className="hm-pid-h">
+        <b>{title}</b>
+        <span>{axis}</span>
+      </div>
+      <Sliders items={items} disabled={dis} />
+      {foot && <p className="hm-pid-foot">{foot}</p>}
+    </div>
+  );
+}
+
+function TabMain({ dis }: { dis: boolean }) {
   useHmVersion();
+  const mode = hm.modeName;
+  const sim = hm.source === "sim";
   return (
     <>
-      <RollScope />
-      <Card title="Uji stabilisasi samping (roll)">
-        <Cmd cmd="test_hout" tone="go" wide disabled={dis} title="Kedua paha harus membuka keluar membentuk /\">Uji buka keluar servo 9 & 10</Cmd>
+      <Card title="Mode balance" note={sim ? "Simulasi: geser dorongan di bawah untuk melihat robot menahan miring." : "STOP selalu bisa ditekan, juga saat kendali terkunci."}>
         <div className="hm-grid2">
-          <Cmd cmd="balance" tone="go" disabled={dis}>Mode BALANCE</Cmd>
-          <HilButton />
-          <Cmd cmd="test_bal_l" disabled={dis}>Uji miring kiri (−12°)</Cmd>
-          <Cmd cmd="test_bal_r" disabled={dis}>Uji miring kanan (+12°)</Cmd>
-          <Cmd cmd="test_rec_l" tone="sig" disabled={dis}>Langkah samping kiri</Cmd>
-          <Cmd cmd="test_rec_r" tone="sig" disabled={dis}>Langkah samping kanan</Cmd>
+          <Cmd cmd="balance" tone="go" big active={mode === "BALANCE"} disabled={dis}>Balance</Cmd>
+          <Cmd cmd="stop" tone="stop" big>Stop</Cmd>
         </div>
+        {sim && <Disturb which={["p", "r"]} disabled={false} />}
+      </Card>
+      <Card title="PID balance" note="P menggeser pinggul melawan miring, I menghapus miring yang menetap, D meredam ayunan. Ki = 0 berarti suku I mati. Nilai langsung dikirim ke robot, juga saat balance berjalan.">
+        {!sim && hm.robotHasKi === false && (
+          <p className="hm-warn" role="status">Firmware di robot belum punya suku I: slider Ki tidak berpengaruh sampai slave humanoid di-flash ulang.</p>
+        )}
+        <div className="hm-pid">
+          <PidBlock title="Pitch" axis="depan · belakang" items={PID_PITCH} dis={dis} />
+          <PidBlock
+            title="Roll"
+            axis="kiri · kanan"
+            items={PID_ROLL}
+            dis={dis}
+            foot={
+              !sim && hm.robotHasKi === false
+                ? "Firmware lama di robot: Kp & Kd roll belum menggeser pinggul saat balance (hanya saat jalan)."
+                : hm.cfg.roll_com
+                  ? "Kp, Ki & Kd roll menggeser pinggul ke samping relatif telapak, maks ±8 mm."
+                  : "Pinggul ikut PID roll MATI (robto_v3 asli): Kp & Kd roll tidak berpengaruh saat balance, Ki roll tetap bekerja."
+            }
+          />
+        </div>
+      </Card>
+      <RollScope />
+      <Card title="Tuning roll" note="Empat lapisan penahan miring samping, urut sama dengan bar 1–4 di atas.">
+        <Sliders items={ROLL_SLIDERS} disabled={dis} />
         <details className="hm-more">
-          <summary>Arah servo & IMU</summary>
+          <summary>Kalibrasi arah servo & IMU</summary>
           <div className="hm-grid2">
+            <Cmd cmd="inv_roll" disabled={dis}>Balik arah roll</Cmd>
+            <Cmd cmd="inv_imu_r" disabled={dis}>Balik IMU roll</Cmd>
             <Cmd cmd="inv_hiproll" disabled={dis}>Balik servo 9</Cmd>
             <Cmd cmd="inv_hiproll_r" disabled={dis}>Balik servo 10</Cmd>
-            <Cmd cmd="yaw_zero" disabled={dis}>Tare nol yaw</Cmd>
-            <Cmd cmd="inv_imu_y" disabled={dis}>Balik IMU yaw</Cmd>
-            <Cmd cmd="inv_imu_r" disabled={dis}>Balik IMU roll</Cmd>
-            <Toggle on={hm.st.yawHeadTrack} label="Kepala lawan yaw" code="yaw_head" disabled={dis} onClick={() => void hm.send("yaw_head")} />
+            <Cmd cmd="inv_imu_p" disabled={dis}>Balik IMU pitch</Cmd>
+            <Toggle on={hm.cfg.backlashEnabled} label="Kompensasi gear" code={hm.cfg.backlashEnabled ? "bl_off" : "bl_on"} disabled={dis} onClick={() => void hm.send(hm.cfg.backlashEnabled ? "bl_off" : "bl_on")} />
+            <Toggle on={hm.cfg.roll_com} label="Pinggul ikut PID roll" code="roll_com" disabled={dis} onClick={() => void hm.send("roll_com")} />
           </div>
         </details>
-      </Card>
-      <Card title="Uji dorong" note="Di simulasi, slider ini memiringkan robot. Di alat, nilainya dikirim sebagai imu_sim (IMU palsu) ke robot.">
-        <Disturb which={["r", "y"]} disabled={dis} />
-      </Card>
-      <Card title="Tuning roll">
-        <Sliders items={ROLL_SLIDERS} disabled={dis} />
       </Card>
     </>
   );
 }
 
 function TabGait({ dis }: { dis: boolean }) {
-  return (
-    <>
-      <Card title="Gerak jalan" note="WALK_RL menunggu IMU tenang (imu_wait) di antara langkah. STOP / HOME selalu bisa ditekan.">
-        <div className="hm-grid3">
-          <Cmd cmd="walk_rl" tone="go" disabled={dis}>Walk RL</Cmd>
-          <Cmd cmd="rl" disabled={dis}>1 pasang langkah</Cmd>
-          <Cmd cmd="walk" disabled={dis}>Walk terus</Cmd>
-          <Cmd cmd="step" disabled={dis}>Step 1×</Cmd>
-          <Cmd cmd="march" disabled={dis}>March di tempat</Cmd>
-          <Cmd cmd="home" tone="stop">Home / stop</Cmd>
-        </div>
-      </Card>
-      <Card title="Uji per fase" note="R1 geser CoM · R2 angkat · R3 ayun · R4 mendarat · R5 kembali ke tengah. L sama untuk kaki kiri.">
-        <div className="hm-phases">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <Cmd key={"r" + i} cmd={"r" + i} disabled={dis}>R{i}</Cmd>
-          ))}
-          <Cmd cmd="r12345" tone="sig" disabled={dis}>R1–5</Cmd>
-          {[1, 2, 3, 4, 5].map((i) => (
-            <Cmd key={"l" + i} cmd={"l" + i} disabled={dis}>L{i}</Cmd>
-          ))}
-          <Cmd cmd="l12345" tone="sig" disabled={dis}>L1–5</Cmd>
-        </div>
-      </Card>
-      <Card title="Tuning langkah">
-        <Sliders items={GAIT_SLIDERS} disabled={dis} />
-      </Card>
-    </>
-  );
-}
-
-function TabBal({ dis }: { dis: boolean }) {
   useHmVersion();
+  const mode = hm.modeName;
   const c = hm.cfg;
   return (
     <>
-      <Card title="Deteksi IMU & langkah penyelamatan (Tier 3)">
-        <HilButton big />
+      <Card title="Jalan" note={`Walk = siklus kaki kanan lalu kiri; tiap langkah menunggu IMU tenang ${(c.imu_hold / 1000).toFixed(1)} s. Stop kembali halus ke posisi HOME.`}>
         <div className="hm-grid2">
-          <Cmd cmd="balance" tone="go" disabled={dis}>Mode BALANCE</Cmd>
-          <Cmd cmd="balance_cp" tone="go" disabled={dis}>Mode BALANCE_CP</Cmd>
-          <Cmd cmd="test_rec_f" tone="sig" disabled={dis}>Uji Tier 3 maju</Cmd>
-          <Cmd cmd="test_rec_b" tone="sig" disabled={dis}>Uji Tier 3 mundur</Cmd>
-          <Toggle on={c.autostep} label="Langkah otomatis" code="autostep" disabled={dis} onClick={() => void hm.send("autostep")} />
-          <Cmd cmd="inv_step" disabled={dis}>Balik arah Tier 3</Cmd>
-          <Cmd cmd="imu_zero" disabled={dis}>Tare nol IMU</Cmd>
-          <Cmd cmd="imu_scan" disabled={dis}>Scan I2C</Cmd>
+          <Cmd cmd="walk_rl" tone="go" big active={mode === "WALK_RL"} disabled={dis}>Walk</Cmd>
+          <Cmd cmd="stop" tone="stop" big>Stop</Cmd>
         </div>
       </Card>
-      <Card
-        title="Uji dorongan / miring IMU"
-        aside={
-          <button type="button" className="hm-zero" disabled={dis} onClick={() => hm.setDisturb(0, 0, 0)}>
-            Reset 0°
-          </button>
-        }
-      >
-        <Disturb which={["p", "r", "y"]} disabled={dis} />
-      </Card>
-      <Card title="Tuning pitch & Tier 3">
-        <Sliders items={BAL_SLIDERS} disabled={dis} />
-      </Card>
-    </>
-  );
-}
-
-function TabImu({ dis }: { dis: boolean }) {
-  useHmVersion();
-  const c = hm.cfg;
-  return (
-    <>
-      <Card title="Gerbang IMU konstan & backlash" note="Perubahan di bawah langsung dikirim ke robot (imu_hold, imu_tol, bl_roll, bl_pitch, sag), juga saat robot sedang berjalan.">
-        <div className="hm-grid2">
+      <details className="hm-adv">
+        <summary>
+          <span>Pengaturan lanjutan</span>
+          <small>gerak lain, uji per fase, tuning langkah</small>
+        </summary>
+        <Card title="Gerak lain">
+          <div className="hm-grid3">
+            <Cmd cmd="walk" active={mode === "WALK"} disabled={dis}>Walk terus</Cmd>
+            <Cmd cmd="march" active={mode === "MARCH"} disabled={dis}>March</Cmd>
+            <Cmd cmd="step" disabled={dis}>Step 1×</Cmd>
+            <Cmd cmd="rl" disabled={dis}>1 pasang</Cmd>
+            <Cmd cmd="home" disabled={dis}>Home</Cmd>
+          </div>
+        </Card>
+        <Card title="Uji per fase" note="R1 geser CoM · R2 angkat · R3 ayun · R4 mendarat · R5 kembali ke tengah. L sama untuk kaki kiri.">
+          <div className="hm-phases">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <Cmd key={"r" + i} cmd={"r" + i} disabled={dis}>R{i}</Cmd>
+            ))}
+            <Cmd cmd="r12345" tone="sig" disabled={dis}>R1–5</Cmd>
+            {[1, 2, 3, 4, 5].map((i) => (
+              <Cmd key={"l" + i} cmd={"l" + i} disabled={dis}>L{i}</Cmd>
+            ))}
+            <Cmd cmd="l12345" tone="sig" disabled={dis}>L1–5</Cmd>
+          </div>
+        </Card>
+        <Card title="Tunggu IMU tenang">
           <Toggle on={c.imu_wait} label={`Tunggu IMU ${(c.imu_hold / 1000).toFixed(1)} s`} code="imu_wait" disabled={dis} onClick={() => void hm.send("imu_wait")} />
-          <Toggle on={c.backlashEnabled} label="Kompensasi backlash" code={c.backlashEnabled ? "bl_off" : "bl_on"} disabled={dis} onClick={() => void hm.send(c.backlashEnabled ? "bl_off" : "bl_on")} />
-          <Cmd cmd="imu_imuplus" disabled={dis}>IMUPLUS (6-DOF)</Cmd>
-          <Cmd cmd="imu_ndof" disabled={dis}>NDOF (9-DOF, kompas)</Cmd>
+          <Sliders items={IMU_GATE_SLIDERS} disabled={dis} />
+        </Card>
+        <Card title="Tuning langkah">
+          <Sliders items={GAIT_SLIDERS} disabled={dis} />
+        </Card>
+      </details>
+    </>
+  );
+}
+
+/** Angka IMU langsung dari frame 3D (tanpa render ulang React). */
+function ImuReadout() {
+  const t = useRef<Record<string, HTMLElement | null>>({});
+  const ref = (k: string) => (el: HTMLElement | null) => {
+    t.current[k] = el;
+  };
+  useEffect(() => {
+    let n = 0;
+    return onFrame(({ imuP, imuR, imuY }) => {
+      if (n++ % 4) return;
+      const f = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(1) + "°";
+      const T = t.current;
+      if (T.p) T.p.textContent = f(imuP);
+      if (T.r) T.r.textContent = f(imuR);
+      if (T.y) T.y.textContent = f(imuY);
+    });
+  }, []);
+  return (
+    <div className="hm-imu-read">
+      {[
+        ["p", "Pitch"],
+        ["r", "Roll"],
+        ["y", "Yaw"],
+      ].map(([k, label]) => (
+        <div key={k}>
+          <span>{label}</span>
+          <b ref={ref(k)} className="mono">+0.0°</b>
         </div>
-      </Card>
-      <Card title="Tuning IMU & slop">
-        <Sliders items={IMU_SLIDERS} disabled={dis} />
+      ))}
+    </div>
+  );
+}
+
+function TabImu({ dis, openLog }: { dis: boolean; openLog: () => void }) {
+  useHmVersion();
+  useHmTick(500);
+  const sim = hm.source === "sim";
+  const live = hm.live;
+  const f = hm.st.robotFlags;
+  let status: { cls: string; text: string };
+  if (sim) status = { cls: "sim", text: "Simulasi: IMU = slider dorongan di tab Utama" };
+  else if (!live) status = { cls: "wait", text: "Menunggu data robot" };
+  else if (f & HM_FLAG.IMU_OK) status = { cls: "ok", text: f & HM_FLAG.IMU_SIM ? "BNO055 terbaca · IMU palsu (imu_sim) aktif" : "BNO055 terbaca" };
+  else status = { cls: "bad", text: "BNO055 tidak terbaca — jalankan Scan I2C" };
+  return (
+    <>
+      <Card title="IMU BNO055" aside={<span className={"hm-imu-st " + status.cls}><i />{status.text}</span>}>
+        <ImuReadout />
+        <div className="hm-grid2">
+          <Cmd cmd="imu_zero" tone="go" big disabled={dis} title="Robot berdiri tegak & diam, lalu tekan">Tare nol</Cmd>
+          <Cmd cmd="imu_scan" big disabled={dis} title="Cari perangkat di bus I2C (SDA 21, SCL 22)">Scan I2C</Cmd>
+        </div>
+        <p className="hm-note">
+          <b>Tare nol</b>: berdirikan robot tegak dan diam, lalu tekan. Pitch, roll dan yaw sekarang jadi 0°.{" "}
+          <b>Scan I2C</b>: cek kabel BNO055 (SDA 21, SCL 22). Keduanya menghentikan gerakan robot dulu (mode IDLE).{" "}
+          {!sim && (
+            <button type="button" className="hm-link" onClick={openLog}>
+              Lihat hasil di Monitor
+            </button>
+          )}
+        </p>
       </Card>
     </>
   );
@@ -365,9 +423,12 @@ function TabLog({ dis }: { dis: boolean }) {
   );
 }
 
-/** Panel kanan: 6 tab seperti simulasi_urdf_irl.html. */
+/**
+ * Panel kanan (permintaan tim 8 Des): Utama = balance + PID 2 blok + tuning roll,
+ * Jalan = Walk/Stop (sisanya di pengaturan lanjutan), IMU = tare & scan I2C, 13 Servo, Monitor.
+ */
 export default function HmDock({ locked, lockNotice }: { locked: boolean; lockNotice?: ReactNode }) {
-  const [tab, setTab] = useState<TabKey>("roll");
+  const [tab, setTab] = useState<TabKey>("main");
   const tabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const saved = sessionStorage.getItem("hm-tab") as TabKey | null;
@@ -406,10 +467,9 @@ export default function HmDock({ locked, lockNotice }: { locked: boolean; lockNo
       </div>
       <div className={"hm-pane" + (tab === "log" ? " hm-pane-log" : "")} role="tabpanel" id={"hm-pane-" + tab} aria-labelledby={"hm-tab-" + tab}>
         {lockNotice}
-        {tab === "roll" && <TabRoll dis={locked} />}
+        {tab === "main" && <TabMain dis={locked} />}
         {tab === "gait" && <TabGait dis={locked} />}
-        {tab === "bal" && <TabBal dis={locked} />}
-        {tab === "imu" && <TabImu dis={locked} />}
+        {tab === "imu" && <TabImu dis={locked} openLog={() => pick("log")} />}
         {tab === "servo" && <TabServo dis={locked} />}
         {tab === "log" && <TabLog dis={locked} />}
       </div>

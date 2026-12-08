@@ -68,12 +68,15 @@ export const CFG_DEFAULT = {
   kp_r: 2.35,
   kd: 0.25,
   kd_r: 0.32,
+  ki_p: 0, // suku I (integral) pitch, mm/(°·s); 0 = mati
+  ki_r: 0, // suku I (integral) roll
+  roll_com: true, // Kp/Ki/Kd roll menggeser pinggul relatif telapak di mode balance (false = robto_v3 asli)
   kp_ar: 0.85,
   kp_hout: 2.4,
   diff_z: 0.95,
   body_r: 0.55,
   r_preload: 1.8,
-  autostep: true,
+  autostep: false, // Tier 3 (langkah otomatis) mati sejak 8 Des 2026
   rec_trig: 18.0,
   rec_trig_r: 16.5,
   rec_step: 28.0,

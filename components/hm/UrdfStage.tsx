@@ -2,17 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { hm, HM_FLAG } from "@/lib/hm/engine";
-import { clamp } from "@/lib/hm/kin";
+import { DEG2RAD, clamp } from "@/lib/hm/kin";
+import { eulerRPYToQuat } from "@/lib/hm/mat4";
 import { computeFrame, loadUrdfPack, type UrdfPack, type ViewMode } from "@/lib/hm/urdf";
 import { UrdfRenderer, bindOrbit, camPreset, type CamPreset, type OrbitCam } from "@/lib/hm/urdfGl";
 import { emitFrame } from "@/lib/hm/frame";
 import { useHmVersion } from "@/lib/hm/useHm";
 
-const VIEWS: { v: ViewMode; label: string; title: string }[] = [
-  { v: "split", label: "Ideal vs aktual", title: "Dua robot berdampingan: kiri ideal tanpa backlash, kanan sikap aktual" },
-  { v: "overlay", label: "Tumpuk", title: "Robot aktual transparan di atas robot ideal" },
-  { v: "ideal", label: "Ideal saja", title: "Hanya robot ideal (tanpa backlash)" },
-];
 const CAMS: { p: CamPreset; label: string }[] = [
   { p: "iso", label: "3/4" },
   { p: "front", label: "Depan" },
@@ -29,7 +25,10 @@ const hexToRgb = (s: string): [number, number, number] | null => {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 
-/** Kembaran 3D URDF: robot ideal (kuning) & aktual (teal) + HUD telemetri. */
+/**
+ * Kembaran 3D URDF, satu robot sesuai sumber perintah:
+ * Simulasi = model ideal (kuning), Alat / USB (real-time) = model aktual dari IMU & servo robot (teal).
+ */
 export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void; onUseUsb: () => void }) {
   useHmVersion();
   const stageRef = useRef<HTMLDivElement>(null);
@@ -37,25 +36,21 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
   const hudRef = useRef<Record<string, HTMLElement | null>>({});
   const ovRef = useRef<HTMLDivElement>(null);
   const hudBoxRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<ViewMode>("split");
+  const view: ViewMode = hm.source === "sim" ? "ideal" : "actual";
   const [cam, setCam] = useState<CamPreset | null>("iso");
-  const [highlight, setHighlight] = useState(true);
+  const highlight = cam === "ankle"; // sorot bracket ankle +1 cm saat kamera ankle
   const [worldWalk, setWorldWalk] = useState(false);
   const [flipRoll, setFlipRoll] = useState(false);
   const [load, setLoad] = useState<{ state: "loading" | "ok" | "error"; msg?: string; tris?: number }>({ state: "loading" });
   const [stale, setStale] = useState(false);
   const opts = useRef({ view, highlight, worldWalk, flipRoll });
   opts.current = { view, highlight, worldWalk, flipRoll };
-  const camRef = useRef<OrbitCam>(camPreset("iso", "split"));
+  const camRef = useRef<OrbitCam>(camPreset("iso"));
   const camGoal = useRef<OrbitCam | null>(null);
 
   const pickCam = (p: CamPreset) => {
     setCam(p);
-    camGoal.current = camPreset(p, opts.current.view);
-  };
-  const pickView = (v: ViewMode) => {
-    setView(v);
-    if (cam === "ankle") camGoal.current = camPreset("ankle", v);
+    camGoal.current = camPreset(p);
   };
   const toggleWorld = () => {
     hm.st.worldOffsetX = 0;
@@ -143,28 +138,34 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
       if (o.worldWalk) c.target[0] += (hm.st.worldOffsetX - c.target[0]) * 0.05;
 
       if (!pack) {
-        r.draw(null, c, o.view, ms / 1000, o.highlight, bg);
+        r.draw(null, c, ms / 1000, o.highlight, bg);
         return;
       }
       const frame = computeFrame(hm, pack.joints, o.view, { flipActualRoll: o.flipRoll, worldWalk: o.worldWalk });
-      r.draw(frame, c, o.view, ms / 1000, o.highlight, bg);
+      r.draw(frame, c, ms / 1000, o.highlight, bg);
 
-      const st = hm.st, live = hm.live;
-      const act = frame.actual, ide = frame.ideal;
-      const actP = live ? st.imuPitch : act.pitchDeg;
-      const actR = live ? st.imuRoll : act.rollDeg;
-      const actY = live ? st.imuYaw : act.yawDeg;
-      const actQ = live ? st.quat : act.quat;
-      emitFrame({ frame, actP, actR, actY, actQ });
+      // IMU: robot asli di Alat/USB, slider dorongan di Simulasi
+      const st = hm.st, live = hm.live, sim = o.view === "ideal";
+      const imuP = sim ? st.simDisturbPitch : st.imuPitch;
+      const imuR = sim ? st.simDisturbRoll : st.imuRoll;
+      const imuY = sim ? hm.cfg.imuYawSign * st.simDisturbYaw : st.imuYaw;
+      const imuQ: [number, number, number, number] = sim ? eulerRPYToQuat(imuR * DEG2RAD, imuP * DEG2RAD, imuY * DEG2RAD) : st.quat;
+      emitFrame({ frame, imuP, imuR, imuY, imuQ });
 
       if (frameNo % 3 !== 0) return;
-      set("idealPR", `P ${sgn(ide.pitchDeg)}°  R ${sgn(ide.rollDeg)}°`);
-      set("pelvis", `CoM ${st.pose.pelvisX.toFixed(1)}, ${st.pose.pelvisY.toFixed(1)}, ${st.pose.pelvisZ.toFixed(1)} mm`);
-      set("actTitle", live ? "Aktual · IMU robot" : "Aktual · simulasi slop");
-      set("actPR", `P ${sgn(actP)}°  R ${sgn(actR)}°  Y ${sgn(actY)}°`);
-      set("quat", `q ${actQ[0].toFixed(2)} ${sgn(actQ[1], 2)} ${sgn(actQ[2], 2)} ${sgn(actQ[3], 2)}`);
-      set("delta", `ΔP ${sgn(actP - ide.pitchDeg)}°  ΔR ${sgn(actR - ide.rollDeg)}°`);
-      set("feet", `Angkat kaki L ${ide.clearLm.toFixed(0)} · R ${ide.clearRm.toFixed(0)} mm`);
+      const m = frame.model;
+      if (sim) {
+        set("mTitle", "Model ideal · simulasi");
+        set("mPR", `P ${sgn(m.pitchDeg)}°  R ${sgn(m.rollDeg)}°`);
+        set("mSub", `CoM ${st.pose.pelvisX.toFixed(1)}, ${st.pose.pelvisY.toFixed(1)}, ${st.pose.pelvisZ.toFixed(1)} mm`);
+      } else {
+        set("mTitle", hm.source === "usb" ? "Aktual · IMU robot (USB)" : "Aktual · IMU robot");
+        set("mPR", `P ${sgn(imuP)}°  R ${sgn(imuR)}°  Y ${sgn(imuY)}°`);
+        set("mSub", `q ${imuQ[0].toFixed(2)} ${sgn(imuQ[1], 2)} ${sgn(imuQ[2], 2)} ${sgn(imuQ[3], 2)}`);
+      }
+      set("feet", `Angkat L ${m.clearLm.toFixed(0)} · R ${m.clearRm.toFixed(0)} mm`);
+      const planted = sim ? st.plantedIdeal : st.plantedActual;
+      set("plant", planted === "L" ? "Tumpuan: kaki kiri" : planted === "R" ? "Tumpuan: kaki kanan" : "Tumpuan: kedua kaki");
       set("mode", st.modeLabel);
       set("hz", live ? `${hm.source === "usb" ? "USB" : "Radio"} ${st.telHz} Hz` : hm.source === "sim" ? "Sim 60 Hz" : "—");
       set("wait", st.imuWaitText);
@@ -203,23 +204,18 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
 
       <div className="hm-overlay-top" ref={ovRef}>
         <div className="hm-ov-group">
-          <div className="seg seg-ink seg-sm" role="radiogroup" aria-label="Tampilan">
-            {VIEWS.map((x) => (
-              <button key={x.v} role="radio" aria-checked={view === x.v} title={x.title} className={view === x.v ? "on" : ""} onClick={() => pickView(x.v)}>
-                {x.label}
-              </button>
-            ))}
-          </div>
+          <span className={"hm-tag " + (view === "ideal" ? "hm-tag-ideal" : "hm-tag-act")}>
+            {view === "ideal" ? "Model ideal · simulasi" : live ? "Model aktual · real-time" : "Model aktual · menunggu data"}
+          </span>
           <div className="hm-chips">
-            <button className={"hm-chip" + (highlight ? " on" : "")} aria-pressed={highlight} onClick={() => setHighlight((v) => !v)} title="Sorot bracket ankle +1 cm (Ch3/Ch4)">
-              Bracket +1 cm
-            </button>
             <button className={"hm-chip" + (worldWalk ? " on" : "")} aria-pressed={worldWalk} onClick={toggleWorld} title="Robot benar-benar maju di lantai saat berjalan">
               Jejak maju
             </button>
-            <button className={"hm-chip" + (flipRoll ? " on" : "")} aria-pressed={flipRoll} onClick={() => setFlipRoll((v) => !v)} title="Balik arah miring visual model aktual (kalau pemasangan IMU terbalik)">
-              Balik roll aktual
-            </button>
+            {view === "actual" && (
+              <button className={"hm-chip" + (flipRoll ? " on" : "")} aria-pressed={flipRoll} onClick={() => setFlipRoll((v) => !v)} title="Balik arah miring model (kalau pemasangan IMU terbalik)">
+                Balik roll IMU
+              </button>
+            )}
           </div>
         </div>
         <div className="seg seg-ink seg-sm" role="radiogroup" aria-label="Kamera">
@@ -231,33 +227,18 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
         </div>
       </div>
 
-      {view !== "ideal" && (
-        <div className="hm-split-labels" aria-hidden>
-          <span className="hm-tag hm-tag-ideal">{view === "split" ? "Kiri · " : ""}Ideal, tanpa backlash</span>
-          <span className="hm-tag hm-tag-act">
-            {view === "split" ? "Kanan · " : "Bayangan · "}
-            {live ? "aktual dari IMU robot" : "simulasi slop gear"}
-          </span>
-        </div>
-      )}
-
       <span className="hm-fallen" ref={ref("fallen")} role="alert">Robot jatuh (&gt; 45°)</span>
 
       <div className="hm-hud" ref={hudBoxRef}>
-        <div className="hm-hud-card hm-hud-ideal">
-          <b>Ideal</b>
-          <span ref={ref("idealPR")} className="mono">P +0.0°  R +0.0°</span>
-          <small ref={ref("pelvis")} className="mono">CoM 0, 0, 0 mm</small>
-        </div>
-        <div className="hm-hud-card hm-hud-act">
-          <b ref={ref("actTitle")}>Aktual</b>
-          <span ref={ref("actPR")} className="mono">P +0.0°  R +0.0°  Y +0.0°</span>
-          <small ref={ref("quat")} className="mono">q 1.00 +0.00 +0.00 +0.00</small>
+        <div className={"hm-hud-card " + (view === "ideal" ? "hm-hud-ideal" : "hm-hud-act")}>
+          <b ref={ref("mTitle")}>{view === "ideal" ? "Model ideal · simulasi" : "Aktual · IMU robot"}</b>
+          <span ref={ref("mPR")} className="mono">P +0.0°  R +0.0°</span>
+          <small ref={ref("mSub")} className="mono">—</small>
         </div>
         <div className="hm-hud-card">
-          <b>Selisih aktual − ideal</b>
-          <span ref={ref("delta")} className="mono">ΔP +0.0°  ΔR +0.0°</span>
-          <small ref={ref("feet")} className="mono">Angkat kaki L 0 · R 0 mm</small>
+          <b>Telapak</b>
+          <span ref={ref("feet")} className="mono">Angkat L 0 · R 0 mm</span>
+          <small ref={ref("plant")}>Tumpuan: kedua kaki</small>
         </div>
         <div className="hm-hud-card">
           <div className="hm-hud-row">

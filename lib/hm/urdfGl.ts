@@ -1,10 +1,10 @@
 import { DEG2RAD, clamp, lerp } from "./kin";
 import { type M4, mat4LookAt, mat4Mul, mat4Perspective } from "./mat4";
-import type { Grounded, HmFrame, UrdfPack, ViewMode } from "./urdf";
+import type { Grounded, HmFrame, UrdfPack } from "./urdf";
 
 // Renderer WebGL mentah untuk kembaran URDF humanoid (porting dari
 // simulasi_urdf_irl.html). Shading flat dari turunan layar (dFdx/dFdy), sumbu Z ke atas.
-// Ideal = kuning sinyal (target), aktual = teal (alat), seperti warna lab ROBODU.
+// Satu robot per tampilan: ideal = kuning sinyal (simulasi), aktual = teal (alat real-time).
 
 export interface OrbitCam {
   azim: number;
@@ -13,18 +13,18 @@ export interface OrbitCam {
   target: [number, number, number];
 }
 export type CamPreset = "iso" | "front" | "right" | "back" | "ankle";
-export function camPreset(p: CamPreset, view: ViewMode): OrbitCam {
+export function camPreset(p: CamPreset): OrbitCam {
   switch (p) {
     case "front":
-      return { azim: 0, elev: 0.16, dist: 0.8, target: [0, 0, 0.15] };
+      return { azim: 0, elev: 0.16, dist: 0.66, target: [0, 0, 0.15] };
     case "right":
-      return { azim: -1.57, elev: 0.15, dist: 0.62, target: [0, 0, 0.15] };
+      return { azim: -1.57, elev: 0.15, dist: 0.6, target: [0, 0, 0.15] };
     case "back":
-      return { azim: 3.14, elev: 0.2, dist: 0.8, target: [0, 0, 0.15] };
+      return { azim: 3.14, elev: 0.2, dist: 0.66, target: [0, 0, 0.15] };
     case "ankle":
-      return { azim: -0.75, elev: 0.14, dist: 0.28, target: [0.01, view === "split" ? -0.135 : 0, 0.055] };
+      return { azim: -0.75, elev: 0.14, dist: 0.3, target: [0.01, 0.02, 0.055] };
     default:
-      return { azim: 0.58, elev: 0.3, dist: 0.84, target: [0, 0, 0.15] };
+      return { azim: 0.58, elev: 0.3, dist: 0.7, target: [0, 0, 0.15] };
   }
 }
 
@@ -183,7 +183,7 @@ export class UrdfRenderer {
     }
   }
 
-  private drawRobot(T: Record<string, M4>, style: "ideal" | "actual" | "ghost", t: number, highlight: boolean) {
+  private drawRobot(T: Record<string, M4>, style: "ideal" | "actual", t: number, highlight: boolean) {
     const gl = this.gl, L = this.mLoc;
     for (const [link, gm] of this.meshes) {
       const M = T[link];
@@ -196,10 +196,8 @@ export class UrdfRenderer {
           const g = 0.5 + 0.5 * Math.sin(t * 4.5);
           col = [lerp(C_SIG[0], 1.0, g), lerp(C_SIG[1], 0.95, g), lerp(C_SIG[2], 0.8, g), 1];
         } else col = body ? [...C_SIG, 1] : [...C_GRAPHITE, 1];
-      } else if (style === "actual") {
-        col = plus ? [1.0, 0.86, 0.5, 1] : body ? [...C_TEAL, 1] : [...C_GRAPHITE_2, 1];
       } else {
-        col = [C_TEAL[0], C_TEAL[1], C_TEAL[2], 0.4];
+        col = plus ? [1.0, 0.86, 0.5, 1] : body ? [...C_TEAL, 1] : [...C_GRAPHITE_2, 1];
       }
       gl.uniformMatrix4fv(L.uModel, false, M);
       gl.uniform4fv(L.uColor, col);
@@ -239,7 +237,7 @@ export class UrdfRenderer {
     return true;
   }
 
-  draw(frame: HmFrame | null, cam: OrbitCam, view: ViewMode, tSec: number, highlight: boolean, bg: [number, number, number]) {
+  draw(frame: HmFrame | null, cam: OrbitCam, tSec: number, highlight: boolean, bg: [number, number, number]) {
     if (this.lost || !this.fit()) return;
     const gl = this.gl, c = this.canvas;
     gl.viewport(0, 0, c.width, c.height);
@@ -249,14 +247,14 @@ export class UrdfRenderer {
     gl.disable(gl.CULL_FACE);
 
     // Preset kamera dirancang untuk panggung melebar. Di layar potret (ponsel) FOV horizontal
-    // menyempit, jadi mundurkan kamera sebanding supaya dua robot tetap muat berdampingan.
+    // menyempit, jadi mundurkan kamera sebanding supaya robot (dengan lengan) tetap muat.
     // Overlay kontrol (atas) dan HUD (bawah) menutupi sebagian kanvas: robot dibingkai di
     // ruang yang benar-benar kosong (kamera mundur bila ruangnya pendek, lensa digeser ke tengahnya).
     const aspect = c.width / c.height;
     const cssH = Math.max(1, c.clientHeight);
     const top = Math.min(this.insetTop, cssH * 0.45), bottom = Math.min(this.insetBottom, cssH * 0.45);
     const free = 1 - (top + bottom) / cssH;
-    const dist = cam.dist * Math.max(1, (view === "split" ? 0.88 : 0.6) / aspect, 0.66 / free);
+    const dist = cam.dist * Math.max(1, 0.62 / aspect, 0.66 / free);
     const eye = [
       cam.target[0] + dist * Math.cos(cam.elev) * Math.cos(cam.azim),
       cam.target[1] + dist * Math.cos(cam.elev) * Math.sin(cam.azim),
@@ -279,8 +277,8 @@ export class UrdfRenderer {
 
     // 2. jejak telapak + proyeksi CoM
     const dyn: number[] = [];
-    this.footLines(dyn, frame.ideal, C_SIG);
-    if (view !== "ideal") this.footLines(dyn, frame.actual, C_TEAL);
+    const ideal = frame.view === "ideal";
+    this.footLines(dyn, frame.model, ideal ? C_SIG : C_TEAL);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
@@ -295,15 +293,7 @@ export class UrdfRenderer {
     gl.uniformMatrix4fv(this.mLoc.uVP, false, VP);
     gl.uniform3fv(this.mLoc.uEye, eye);
     gl.disable(gl.BLEND);
-    this.drawRobot(frame.ideal.T_world, "ideal", tSec, highlight);
-    if (view === "split") this.drawRobot(frame.actual.T_world, "actual", tSec, highlight);
-    else if (view === "overlay") {
-      gl.enable(gl.BLEND);
-      gl.depthMask(false);
-      this.drawRobot(frame.actual.T_world, "ghost", tSec, highlight);
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
-    }
+    this.drawRobot(frame.model.T_world, frame.view, tSec, highlight);
   }
 
   dispose() {

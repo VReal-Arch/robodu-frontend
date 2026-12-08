@@ -13,7 +13,8 @@ import UrdfStage from "./UrdfStage";
 import HmDock from "./HmDock";
 
 // Kendali humanoid (2026-12-07): versi web dari "Kendali Humanoid/simulasi_urdf_irl.html".
-// Kiri: kembaran 3D URDF ideal vs aktual. Kanan: 6 tab tuning & uji gerak robto_v3.
+// Kiri: kembaran 3D URDF (Simulasi = model ideal, Alat/USB = model aktual).
+// Kanan: Utama (balance + PID), Jalan, IMU, 13 Servo, Monitor.
 // Sumber: Alat (Master Board + ESP-NOW), Simulasi (browser), USB (Web Serial).
 
 const isStop = (line: string) => /^(stop|home)$/i.test(line.trim());
@@ -162,19 +163,10 @@ export default function HumanoidLab({ robotId }: { robotId: RobotId }) {
             {chip.text}
           </span>
           <div className="inst-actions">
-            <button
-              type="button"
-              className={"btn btn-sm " + (hm.st.hil ? "btn-sig" : "btn-ink-line")}
-              aria-pressed={hm.st.hil}
-              onClick={() => hm.setHil(!hm.st.hil, true)}
-              title="IMU robot asli menggerakkan simulasi ideal; servo robot diam"
-            >
-              HIL {hm.st.hil ? "ON" : "OFF"}
-            </button>
             <button type="button" className="btn btn-sm btn-ink-line" disabled={src === "sim" || locked} onClick={() => void hm.send("tel_cfg")} title="Salin semua parameter dari ESP32 robot (tel_cfg)">
               <Icon name="reset" size={14} /> Sinkron
             </button>
-            <button type="button" className="btn btn-sm btn-stop" onClick={() => hm.stopAll()} title="Matikan HIL lalu kirim stop (kembali halus ke HOME)">
+            <button type="button" className="btn btn-sm btn-stop" onClick={() => hm.stopAll()} title="Kirim stop: robot kembali halus ke HOME">
               <Icon name="stop" size={14} /> Stop / Home
             </button>
           </div>

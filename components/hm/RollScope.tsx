@@ -5,8 +5,9 @@ import { hm } from "@/lib/hm/engine";
 import { DEG2RAD, clamp } from "@/lib/hm/kin";
 import { onFrame } from "@/lib/hm/frame";
 
-// Horizon ROLL + kompas YAW 360° + osiloskop roll ideal/aktual, dan 4 bar
-// "lapisan" penahan roll (porting updateRollDashboardWidgets).
+// Horizon ROLL + kompas YAW 360° + osiloskop roll IMU, dan 4 bar "lapisan"
+// penahan roll (porting updateRollDashboardWidgets). IMU = robot asli di Alat/USB,
+// slider dorongan di Simulasi.
 
 const N = 120;
 const C = {
@@ -19,7 +20,6 @@ const C = {
   dim: "rgba(220,237,234,.6)",
   grid: "rgba(220,237,234,.16)",
   zone: "rgba(46,158,126,.16)",
-  warn: "rgba(242,179,61,.6)",
   ok: "#3FD19E",
 };
 const sgn = (v: number, d = 1) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
@@ -32,7 +32,7 @@ export default function RollScope() {
   };
 
   useEffect(() => {
-    const act = new Array(N).fill(0), ide = new Array(N).fill(0), yaw = new Array(N).fill(0);
+    const act = new Array(N).fill(0), yaw = new Array(N).fill(0);
     let n = 0;
     const T = t.current;
     const set = (k: string, v: string) => {
@@ -44,10 +44,8 @@ export default function RollScope() {
       if (el) el.style.width = clamp(pct, 0, 100).toFixed(1) + "%";
     };
 
-    return onFrame(({ frame, actR, actY, actQ }) => {
-      const idealR = frame.ideal.rollDeg;
+    return onFrame(({ imuR: actR, imuY: actY, imuQ: actQ }) => {
       act.push(actR); act.shift();
-      ide.push(idealR); ide.shift();
       yaw.push(actY); yaw.shift();
       const sc = canvasRef.current;
       if (!sc || sc.offsetParent === null) return;
@@ -61,7 +59,7 @@ export default function RollScope() {
         const out10 = -((st.ch[10] - 85.0) / (cfg.hipRollDirR * cfg.rollDir));
         const diffZ = 0.5 * ((st.pose.footL.z || 0) - (st.pose.footR.z || 0));
         const ank = 0.5 * ((85 - st.ch[1]) / (cfg.ankleRollDirL * -cfg.rollDir) + (87 - st.ch[2]) / -cfg.rollDir);
-        const body = st.pose.bodyRollDeg || -idealR;
+        const body = st.pose.bodyRollDeg || 0;
         set("v1", `${sgn(out9)}° / ${sgn(out10)}°`);
         set("v2", `${sgn(diffZ)} mm`);
         set("v3", `${sgn(ank)}°`);
@@ -112,7 +110,7 @@ export default function RollScope() {
       ctx.lineTo(0, 10);
       ctx.stroke();
       ctx.restore();
-      ctx.strokeStyle = Math.abs(actR) > cfg.rec_trig_r ? C.sig : C.ring;
+      ctx.strokeStyle = Math.abs(actR) > cfg.roll_db ? C.sig : C.ring;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -162,7 +160,7 @@ export default function RollScope() {
       ctx.fillStyle = C.dim;
       ctx.fillText("YAW", cxY, H - 2);
 
-      // 3. osiloskop: roll ideal (kuning) & aktual (teal), yaw/4 (biru)
+      // 3. osiloskop: roll IMU (teal), yaw/4 (biru), zona diam roll
       const gx0 = cxY + rad + 12, gw = W - gx0 - 4, mid = H / 2, maxDeg = 28;
       if (gw < 40) return;
       const yOf = (d: number) => clamp(mid - (d / maxDeg) * (H * 0.44), 4, H - 4);
@@ -175,15 +173,6 @@ export default function RollScope() {
       ctx.moveTo(gx0, mid);
       ctx.lineTo(gx0 + gw, mid);
       ctx.stroke();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = C.warn;
-      ctx.beginPath();
-      ctx.moveTo(gx0, yOf(cfg.rec_trig_r));
-      ctx.lineTo(gx0 + gw, yOf(cfg.rec_trig_r));
-      ctx.moveTo(gx0, yOf(-cfg.rec_trig_r));
-      ctx.lineTo(gx0 + gw, yOf(-cfg.rec_trig_r));
-      ctx.stroke();
-      ctx.setLineDash([]);
       const plot = (arr: number[], color: string, w: number, scale = 1) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = w;
@@ -196,7 +185,6 @@ export default function RollScope() {
         ctx.stroke();
       };
       plot(yaw, C.blue, 1.3, 0.25);
-      plot(ide, C.sig, 1.5);
       plot(act, C.teal, 2);
     });
   }, []);
@@ -208,10 +196,9 @@ export default function RollScope() {
         <span ref={ref("stat")} className="mono">R +0.0° · Y +0.0°</span>
       </div>
       <div ref={ref("quat")} className="hm-scope-q mono">q [w x y z] = [1.000, +0.000, +0.000, +0.000]</div>
-      <canvas ref={canvasRef} className="hm-scope-c" aria-label="Grafik roll ideal (kuning), roll aktual (teal) dan yaw (biru) 2 detik terakhir" />
+      <canvas ref={canvasRef} className="hm-scope-c" aria-label="Grafik roll IMU (teal) dan yaw (biru) 2 detik terakhir" />
       <div className="hm-scope-legend" aria-hidden>
-        <span><i style={{ background: C.sig }} />ideal</span>
-        <span><i style={{ background: C.teal }} />aktual</span>
+        <span><i style={{ background: C.teal }} />{hm.source === "sim" ? "roll IMU (dorongan sim)" : "roll IMU robot"}</span>
         <span><i style={{ background: C.blue }} />yaw ÷ 4</span>
         <span><i className="zone" />zona diam roll</span>
       </div>

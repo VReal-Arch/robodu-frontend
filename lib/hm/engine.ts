@@ -3,7 +3,7 @@ import {
   CFG_DEFAULT, HmCfg, HmCfgNumKey, HomeRef, Pose, SERVO_HOME, SERVO_SAFE_MAX, SERVO_SAFE_MIN,
   clamp, clonePose, deadband, lerp, lerpPose, makeHomePose, quintic, solveWholeBodyIKToAngles,
 } from "./kin";
-import { BAL_SLIDERS, GAIT_SLIDERS, IMU_SLIDERS, ROLL_SLIDERS } from "./sliders";
+import { GAIT_SLIDERS, HIDDEN_CMDS, IMU_GATE_SLIDERS, PID_PITCH, PID_ROLL, ROLL_SLIDERS } from "./sliders";
 import { setUsbLink } from "@/lib/linkWatch";
 
 // Mesin kendali humanoid di web (2026-12-07), porting simulasi_urdf_irl.html:
@@ -64,9 +64,10 @@ const LOG_KEEP = 650;
 
 // perintah "<cmd> <angka>" -> kunci cfg
 const CMD_TO_KEY = new Map<string, HmCfgNumKey>();
-for (const grp of [ROLL_SLIDERS, GAIT_SLIDERS, IMU_SLIDERS, BAL_SLIDERS]) {
+for (const grp of [PID_PITCH, PID_ROLL, ROLL_SLIDERS, GAIT_SLIDERS, IMU_GATE_SLIDERS]) {
   for (const it of grp) if (it.cmd) CMD_TO_KEY.set(it.cmd, it.key);
 }
+for (const [cmd, key] of HIDDEN_CMDS) CMD_TO_KEY.set(cmd, key);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -147,6 +148,10 @@ export class HmEngine {
   private loopMode = "IDLE";
   private rec = { stepped: false, usedLeft: false, steppedLeft: false, footX: 0, footY: 0, anchorP: 0, anchorR: 0, stableSince: 0 };
   private balFilt = { pelX: 0, pelY: 0, pelZ: 0, bodyP: 0, bodyR: 0, outL: 0, outR: 0 };
+  /** Isi integrator suku I balance (°·s), sama dengan balIntPitch/balIntRoll firmware. */
+  private balInt = { p: 0, r: 0 };
+  /** Firmware robot mengirim ki_p/ki_r di @CFG? null = belum ada @CFG. */
+  robotHasKi: boolean | null = null;
   private tier3Busy = false;
   private balTimer: ReturnType<typeof setInterval> | null = null;
   private users = 0;
@@ -239,6 +244,12 @@ export class HmEngine {
     return "IRL: " + (HM_MODE_NAMES[m] ?? `MODE ${m}`);
   }
 
+  /** Mode gerak yang sedang jalan: loop simulasi, atau mode robot dari telemetri. */
+  get modeName(): string {
+    if (this.source === "sim") return this.loopMode;
+    return this.live ? HM_MODE_NAMES[this.st.robotMode] ?? "IDLE" : "";
+  }
+
   /** Mesin simulasi sedang menjalankan gerakan (jalan, balance, uji)? */
   get simBusy(): boolean {
     if (this.source !== "sim") return false;
@@ -313,9 +324,14 @@ export class HmEngine {
     else if (lc === "inv_roll") c.rollDir = -c.rollDir;
     else if (lc === "inv_imu_y") c.imuYawSign = -c.imuYawSign;
     else if (lc === "yaw_head") this.st.yawHeadTrack = !this.st.yawHeadTrack;
-    else if (lc === "yaw_zero" || lc === "imu_zero") this.st.simDisturbYaw = 0;
+    else if (lc === "yaw_zero") this.st.simDisturbYaw = 0;
+    else if (lc === "imu_zero") {
+      this.st.simDisturbPitch = this.st.simDisturbRoll = this.st.simDisturbYaw = 0;
+      this.balInt = { p: 0, r: 0 };
+    }
     else if (lc === "imu_wait") c.imu_wait = !c.imu_wait;
     else if (lc === "autostep") c.autostep = !c.autostep;
+    else if (lc === "roll_com") c.roll_com = !c.roll_com;
     else if (lc === "bl_on") c.backlashEnabled = true;
     else if (lc === "bl_off") c.backlashEnabled = false;
     else {
@@ -325,6 +341,8 @@ export class HmEngine {
         const key = CMD_TO_KEY.get(m[1])!;
         (c as Record<string, number | boolean>)[key] = parseFloat(m[2]);
         if (key === "ankle_h") this.ref.update(c);
+        if (key === "ki_p") this.balInt.p = 0;
+        if (key === "ki_r") this.balInt.r = 0;
         ui = true;
       }
       const sim = lc.match(/^imu_sim\s+(-?[\d.]+)\s+(-?[\d.]+)(?:\s+(-?[\d.]+))?$/);
@@ -563,6 +581,16 @@ export class HmEngine {
       c.hipRollDirL = dir(44) ?? c.hipRollDirL;
       c.kp_hout = f(45);
     }
+    // Suku I ditambahkan ROBODU 8 Des 2026; firmware lama tidak mengirimnya.
+    this.robotHasKi = p.length >= 48;
+    if (this.robotHasKi) {
+      c.ki_p = f(46);
+      c.ki_r = f(47);
+    } else {
+      c.ki_p = c.ki_r = 0;
+    }
+    // Firmware tanpa kolom 48 = robto_v3 asli: Kp/Kd roll tidak menggeser pinggul saat balance.
+    c.roll_com = p.length >= 49 ? flag(48) : false;
     this.logLine("[SYNC OK] Semua parameter roll & pitch disalin dari ESP32 robot.", "info");
     this.bump();
   }
@@ -1004,6 +1032,7 @@ export class HmEngine {
     r.footX = 0;
     r.footY = 0;
     this.balFilt = { pelX: 0, pelY: 0, pelZ: -cfg.crouch, bodyP: 0, bodyR: 0, outL: 0, outR: 0 };
+    this.balInt = { p: 0, r: 0 };
     st.imuWaitProgress = 0;
     st.imuWaitText = "Telapak sejajar (balance aktif)";
   }
@@ -1039,9 +1068,11 @@ export class HmEngine {
     const cmd = cmdRaw.trim().toLowerCase();
     const cfg = this.cfg, st = this.st;
     // perintah tuning / toggle sudah diterapkan di applyCfgFromLine: jangan hentikan gerakan
-    if (/\s/.test(cmd) || ["inv_step", "inv_step_r", "inv_hiproll", "inv_hiproll_r", "inv_roll", "imu_wait", "autostep", "bl_on", "bl_off", "tel_cfg", "tel_on", "tel_off", "status", "help", "radio"].includes(cmd)) {
+    if (/\s/.test(cmd) || ["inv_step", "inv_step_r", "inv_hiproll", "inv_hiproll_r", "inv_roll", "imu_wait", "autostep", "roll_com", "bl_on", "bl_off", "tel_cfg", "tel_on", "tel_off", "status", "help", "radio", "imu_scan"].includes(cmd)) {
       if (cmd.startsWith("inv_")) {
         this.logLine(`>> [SIM] Arah dibalik: stepPitchDir=${cfg.stepPitchDir}, stepRollDir=${cfg.stepRollDir}, hipRollDirL=${cfg.hipRollDirL}, hipRollDirR=${cfg.hipRollDirR}, rollDir=${cfg.rollDir}`, "sim");
+      } else if (cmd === "imu_scan") {
+        this.logLine(">> [SIM] Scan I2C membaca kabel BNO055 di robot asli. Pilih sumber Alat atau USB untuk mencoba.", "sim");
       } else if (cmd === "status" || cmd === "help" || cmd === "radio" || cmd === "tel_cfg") {
         this.logLine(`>> [SIM] "${cmd}" hanya dijawab robot asli. Pilih sumber Alat atau USB.`, "sim");
       }
@@ -1139,6 +1170,7 @@ export class HmEngine {
     if (cmd === "balance" || cmd === "balance_cp") {
       this.loopMode = cmd.toUpperCase();
       this.balFilt = { pelX: 0, pelY: 0, pelZ: -cfg.crouch, bodyP: 0, bodyR: 0, outL: 0, outR: 0 };
+      this.balInt = { p: 0, r: 0 };
       st.modeLabel = `AKTIF: ${this.loopMode}`;
       this.logLine(`>> [SIM] ${this.loopMode} aktif (zona diam roll ${cfg.roll_db.toFixed(1)}°). Geser slider dorongan untuk melihat reaksinya.`, "sim");
       return;
@@ -1238,8 +1270,26 @@ export class HmEngine {
       const desOutR = er >= 0 ? clamp(symOut + domOut, 0, 32) : clamp(symOut, 0, 26);
       const preAnkR = cfg.r_preload * (er >= 0 ? snap : -snap);
 
-      const desPelX = baseX + clamp(-cfg.kp_p * ep - cfg.kd * rateP, -20, 20);
-      const desPelY = baseY + clamp(0.35 * cfg.kp_r * er + 0.3 * cfg.kd_r * rateR, -8, 8);
+      // Suku I: sama persis dengan firmware (dt 20 ms, anti-windup 8 mm / 4 mm, tahan saat Tier 3).
+      const bi = this.balInt;
+      const dt = 0.02;
+      if (cfg.ki_p > 0.001) {
+        if (!rec.stepped) bi.p += ep * dt;
+        const lim = Math.min(40, 8 / cfg.ki_p);
+        bi.p = clamp(bi.p, -lim, lim);
+      } else bi.p = 0;
+      if (cfg.ki_r > 0.001) {
+        if (!rec.stepped) bi.r += er * dt;
+        const lim = Math.min(40, 4 / cfg.ki_r);
+        bi.r = clamp(bi.r, -lim, lim);
+      } else bi.r = 0;
+      const iPelX = -cfg.ki_p * bi.p;
+      const iPelY = cfg.ki_r * bi.r;
+      const rollCom = !!cfg.roll_com;
+
+      const desPelX = baseX + clamp(-cfg.kp_p * ep - cfg.kd * rateP + iPelX, -20, 20);
+      // roll_com ON: Kp/Ki/Kd roll menggeser pinggul relatif telapak. OFF: saling hapus seperti robto_v3.
+      const desPelY = baseY + clamp(0.35 * cfg.kp_r * er + 0.3 * cfg.kd_r * rateR + (rollCom ? iPelY : 0), -8, 8);
       const desBodyP = clamp(-0.2 * ep - 0.04 * rateP, -6, 6);
       const desBodyR = clamp(-0.12 * cfg.body_r * er, -3, 3);
       const tiltMag = Math.hypot(ep, er * 1.3);
@@ -1264,8 +1314,15 @@ export class HmEngine {
       if (!rec.stepped) {
         pose.footL.x = 0;
         pose.footR.x = 0;
-        pose.footL.y = pose.pelvisY + bf.outL;
-        pose.footR.y = pose.pelvisY - bf.outR;
+        if (rollCom) {
+          // Telapak tetap (hanya buka keluar), pinggul bergeser bf.pelY -> CoM pindah.
+          pose.footL.y = +bf.outL;
+          pose.footR.y = -bf.outR;
+        } else {
+          // robto_v3 asli: telapak ikut pinggul; suku I roll tetap lewat telapak.
+          pose.footL.y = pose.pelvisY + bf.outL - iPelY;
+          pose.footR.y = pose.pelvisY - bf.outR - iPelY;
+        }
       }
       pose.footL.z = diffZ;
       pose.footR.z = -diffZ;
