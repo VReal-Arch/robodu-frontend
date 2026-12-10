@@ -44,6 +44,7 @@ export default function WsProvider() {
       if (m.type === "telemetry") {
         engine.pushTelemetry(m);
         linkWatch.onTelemetry(m);
+        hmBus.noteTelemetry(m.robotId, m);
         if (m.hm) hmBus.robotTelemetry(m.robotId, m.hm, m.ts);
         st.applyTelemetryState(m.robotId, m.state === "balancing");
         st.applyHoming(m.robotId, homingFromTelemetry(m));

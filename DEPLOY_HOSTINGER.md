@@ -172,3 +172,12 @@ diupload ke `public_html` (file `public/.htaccess` ikut ter-copy). Mode ini
   - Langkah otomatis Tier 3 mati secara default, di simulasi maupun firmware.
   - **Perlu flash ulang slave humanoid** (`Firmware Slave Fix/Humanoid/robodu_slave_humanoid`)
     supaya Ki dan Tier 3 OFF berlaku di robot. Backend dan Master Board tidak berubah.
+- **10 Desember 2026 — layar "Menunggu telemetri robot" menyebut penyebabnya:**
+  - Humanoid lewat Master Board (Alat) sekarang memberi tahu bagian rantai yang putus:
+    server, Master Board tidak mengirim, **Master Board masih firmware lama** (telemetri
+    tanpa `link` / `hm`), slave humanoid belum terdengar lewat ESP-NOW, atau slave belum
+    mengirim data 3D.
+  - Cek live 10 Des: web dan backend (`2026.12.07`) sudah terbaru, tapi Master Board masih
+    firmware lama, jadi humanoid belum bisa dikendalikan lewat ESP-NOW. Flash
+    `Firmware_masterboard/robodu-master-homing/robodu-master-FIX` sekali lewat USB.
+  - Backend dan firmware tidak berubah.

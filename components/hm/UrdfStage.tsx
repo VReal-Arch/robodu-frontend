@@ -8,6 +8,8 @@ import { computeFrame, loadUrdfPack, type UrdfPack, type ViewMode } from "@/lib/
 import { UrdfRenderer, bindOrbit, camPreset, type CamPreset, type OrbitCam } from "@/lib/hm/urdfGl";
 import { emitFrame } from "@/lib/hm/frame";
 import { useHmVersion } from "@/lib/hm/useHm";
+import { hmBus, type HmWaitWhy } from "@/lib/hm/bus";
+import { useStore } from "@/store/store";
 
 const CAMS: { p: CamPreset; label: string }[] = [
   { p: "iso", label: "3/4" },
@@ -16,6 +18,24 @@ const CAMS: { p: CamPreset; label: string }[] = [
   { p: "back", label: "Belakang" },
   { p: "ankle", label: "Ankle +1 cm" },
 ];
+
+/** Penjelasan untuk setiap putus di rantai web → server → Master Board → ESP-NOW → slave humanoid. */
+function waitText(why: HmWaitWhy | "server", id: string): string {
+  switch (why) {
+    case "server":
+      return "Web belum tersambung ke server ROBODU. Cek internet, lalu tunggu sebentar.";
+    case "master":
+      return `Master Board belum mengirim data untuk ${id}. Pastikan Master Board menyala dan tersambung WiFi.`;
+    case "master_lama":
+      return "Master Board online, tapi firmware-nya versi lama (sebelum 7 Des 2026) yang belum meneruskan humanoid. Flash ulang Master Board dengan robodu-master-FIX sekali lewat USB; setelah itu humanoid cukup lewat ESP-NOW.";
+    case "slave":
+      return `Master Board siap, tapi slave humanoid belum terdengar lewat ESP-NOW. Nyalakan robot dan pastikan ID-nya ${id} (sama dengan slot di Master Board).`;
+    case "slave_lama":
+      return "Slave humanoid terdengar, tapi belum mengirim data 3D. Flash slave humanoid dengan robodu_slave_humanoid terbaru.";
+    default:
+      return "Menunggu data dari robot…";
+  }
+}
 
 const sgn = (v: number, d = 1) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
 const hexToRgb = (s: string): [number, number, number] | null => {
@@ -43,6 +63,8 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
   const [flipRoll, setFlipRoll] = useState(false);
   const [load, setLoad] = useState<{ state: "loading" | "ok" | "error"; msg?: string; tris?: number }>({ state: "loading" });
   const [stale, setStale] = useState(false);
+  const [waitWhy, setWaitWhy] = useState<HmWaitWhy>("master");
+  const wsConnected = useStore((s) => s.wsConnected);
   const opts = useRef({ view, highlight, worldWalk, flipRoll });
   opts.current = { view, highlight, worldWalk, flipRoll };
   const camRef = useRef<OrbitCam>(camPreset("iso"));
@@ -111,6 +133,7 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
     let frameNo = 0;
     let raf = 0;
     let wasStale = false;
+    let lastWhy: HmWaitWhy = "master";
     const H = hudRef.current;
     const set = (k: string, v: string) => {
       const el = H[k];
@@ -178,6 +201,13 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
       if (isStale !== wasStale) {
         wasStale = isStale;
         setStale(isStale);
+      }
+      if (isStale) {
+        const why = hmBus.waitWhy(hm.robotId);
+        if (why !== lastWhy) {
+          lastWhy = why;
+          setWaitWhy(why);
+        }
       }
     };
     raf = requestAnimationFrame(loop);
@@ -267,9 +297,7 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
       {load.state === "ok" && stale && (
         <div className="inst-wait hm-wait-robot">
           <b>Menunggu telemetri robot…</b>
-          <span>
-            Belum ada data dari humanoid lewat Master Board. Pastikan robot menyala dan sudah {"“"}Robot tersambung{"”"}, atau pakai simulasi / kabel USB dulu.
-          </span>
+          <span>{waitText(wsConnected ? waitWhy : "server", hm.robotId ?? "humanoid")}</span>
           <div className="hm-wait-actions">
             <button className="btn btn-sm btn-sig" onClick={onUseSim}>Pakai simulasi</button>
             <button className="btn btn-sm btn-ink-line" onClick={onUseUsb}>Hubungkan USB</button>
