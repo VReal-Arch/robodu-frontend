@@ -249,7 +249,7 @@ export function computeGrounded(
   };
 }
 
-/** Simulasi = model ideal saja; Alat / USB (real-time) = model aktual saja. */
+/** Simulasi = model ideal saja; Alat (real-time) = model aktual saja. */
 export type ViewMode = "ideal" | "actual";
 export interface HmFrame {
   view: ViewMode;

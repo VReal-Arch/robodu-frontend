@@ -363,7 +363,7 @@ function TabLog({ dis }: { dis: boolean }) {
     <div className="hm-log-wrap">
       <div className="hm-log-bar">
         <b>Serial robot</b>
-        <span className="hm-log-src">{hm.source === "sim" ? "simulasi" : hm.source === "usb" ? "USB 115200" : "lewat Master Board"}</span>
+        <span className="hm-log-src">{hm.source === "sim" ? "simulasi" : "lewat Master Board"}</span>
         <div className="hm-log-actions">
           {["status", "help", "radio", "tel_cfg"].map((c) => (
             <button key={c} type="button" className="hm-chip-btn" disabled={dis} onClick={() => void hm.send(c)}>

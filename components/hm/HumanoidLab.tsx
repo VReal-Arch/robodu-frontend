@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { useStore } from "@/store/store";
-import { toast } from "@/store/toast";
 import { engine } from "@/lib/engine";
-import { hm, serialApi, type HmSource } from "@/lib/hm/engine";
+import { hm, type HmSource } from "@/lib/hm/engine";
 import { hmBus } from "@/lib/hm/bus";
 import { useHmTick, useHmVersion } from "@/lib/hm/useHm";
 import type { RobotId } from "@/lib/types";
@@ -13,9 +12,10 @@ import UrdfStage from "./UrdfStage";
 import HmDock from "./HmDock";
 
 // Kendali humanoid (2026-12-07): versi web dari "Kendali Humanoid/simulasi_urdf_irl.html".
-// Kiri: kembaran 3D URDF (Simulasi = model ideal, Alat/USB = model aktual).
+// Kiri: kembaran 3D URDF (Simulasi = model ideal, Alat = model aktual).
 // Kanan: Utama (balance + PID), Jalan, IMU, 13 Servo, Monitor.
-// Sumber: Alat (Master Board + ESP-NOW), Simulasi (browser), USB (Web Serial).
+// Sumber: Alat (Master Board + ESP-NOW, sama seperti trainer kit lain) atau Simulasi (browser).
+// Jalur USB / Web Serial dihapus 11 Des 2026: robot tidak lagi disambung kabel ke web.
 
 const isStop = (line: string) => /^(stop|home)$/i.test(line.trim());
 
@@ -49,11 +49,9 @@ export default function HumanoidLab({ robotId }: { robotId: RobotId }) {
       return null;
     });
     userPicked.current = false;
-    if (hm.source !== "usb") {
-      const q = new URLSearchParams(window.location.search);
-      simForced.current = q.get("sim") === "run";
-      hm.setSource(simForced.current || !telemetryFresh(robotId) ? "sim" : "robot");
-    }
+    const q = new URLSearchParams(window.location.search);
+    simForced.current = q.get("sim") === "run";
+    hm.setSource(simForced.current || !telemetryFresh(robotId) ? "sim" : "robot");
     return () => hm.release();
   }, [robotId]);
 
@@ -75,21 +73,11 @@ export default function HumanoidLab({ robotId }: { robotId: RobotId }) {
 
   const pick = (s: HmSource) => {
     userPicked.current = true;
-    if (s === "usb") {
-      if (hm.usbOpen) return;
-      if (!serialApi()) {
-        toast({ kind: "info", title: "USB tidak didukung browser ini", body: "Pakai Chrome atau Edge di komputer untuk menyambung robot lewat kabel USB.", key: "hm-usb" });
-        return;
-      }
-      void hm.connectUsb();
-      return;
-    }
     hm.setSource(s);
   };
 
   let chip: { cls: string; text: string };
   if (src === "sim") chip = { cls: "src-sim", text: "Simulasi di browser" };
-  else if (src === "usb") chip = hm.usbOpen ? { cls: "src-live", text: `USB · ${hm.st.telHz} Hz` } : { cls: "src-wait", text: "USB terputus" };
   else chip = live ? { cls: "src-live", text: `Robot · ${hm.st.telHz} Hz` } : { cls: "src-wait", text: "Menunggu robot" };
 
   let notice: ReactNode = null;
@@ -133,14 +121,6 @@ export default function HumanoidLab({ robotId }: { robotId: RobotId }) {
         </div>
       );
     }
-  } else if (src === "usb") {
-    notice = (
-      <div className="notice notice-sim">
-        <Icon name="plug" size={16} />
-        <span><b>USB langsung.</b> Perintah dikirim lewat kabel ke ESP32 robot, tanpa Master Board.</span>
-        <button className="btn btn-xs btn-quiet" onClick={() => void hm.disconnectUsb(false)}>Putuskan</button>
-      </div>
-    );
   }
 
   return (
@@ -153,9 +133,6 @@ export default function HumanoidLab({ robotId }: { robotId: RobotId }) {
             </button>
             <button role="radio" aria-checked={src === "sim"} className={src === "sim" ? "on" : ""} onClick={() => pick("sim")} title="Hanya di browser, tanpa robot">
               <Icon name="pulse" size={14} /> Simulasi
-            </button>
-            <button role="radio" aria-checked={src === "usb"} className={src === "usb" ? "on" : ""} onClick={() => pick("usb")} disabled={hm.usbBusy} title="Kabel USB langsung ke ESP32 robot (Chrome / Edge)">
-              <Icon name="plug" size={14} /> USB
             </button>
           </div>
           <span className={"src-chip " + chip.cls}>
@@ -171,7 +148,7 @@ export default function HumanoidLab({ robotId }: { robotId: RobotId }) {
             </button>
           </div>
         </div>
-        <UrdfStage onUseSim={() => pick("sim")} onUseUsb={() => pick("usb")} />
+        <UrdfStage onUseSim={() => pick("sim")} />
       </div>
       <HmDock locked={locked} lockNotice={notice} />
     </div>

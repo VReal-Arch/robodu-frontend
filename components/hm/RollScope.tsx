@@ -6,7 +6,7 @@ import { DEG2RAD, clamp } from "@/lib/hm/kin";
 import { onFrame } from "@/lib/hm/frame";
 
 // Horizon ROLL + kompas YAW 360° + osiloskop roll IMU, dan 4 bar "lapisan"
-// penahan roll (porting updateRollDashboardWidgets). IMU = robot asli di Alat/USB,
+// penahan roll (porting updateRollDashboardWidgets). IMU = robot asli di Alat,
 // slider dorongan di Simulasi.
 
 const N = 120;

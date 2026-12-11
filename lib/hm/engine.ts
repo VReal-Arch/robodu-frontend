@@ -4,16 +4,16 @@ import {
   clamp, clonePose, deadband, lerp, lerpPose, makeHomePose, quintic, solveWholeBodyIKToAngles,
 } from "./kin";
 import { GAIT_SLIDERS, HIDDEN_CMDS, IMU_GATE_SLIDERS, PID_PITCH, PID_ROLL, ROLL_SLIDERS } from "./sliders";
-import { setUsbLink } from "@/lib/linkWatch";
 
 // Mesin kendali humanoid di web (2026-12-07), porting simulasi_urdf_irl.html:
 //  - "sim"   : semua perintah dijalankan engine lokal (replika gerak robto_v3)
 //  - "robot" : perintah teks dikirim ke robot lewat server -> Master Board -> ESP-NOW,
 //              sudut servo + IMU datang dari telemetri (field `hm`)
-//  - "usb"   : Web Serial langsung ke ESP32 robot (@TEL 25 Hz), sama seperti file HTML
+// Sejak 11 Des 2026 tidak ada jalur USB: robot hanya lewat Master Board (ESP-NOW),
+// sama seperti trainer kit lain.
 // Satu instance (`hm`) untuk seluruh halaman; tidak bergantung pada React.
 
-export type HmSource = "robot" | "sim" | "usb";
+export type HmSource = "robot" | "sim";
 export type HmLogKind = "rx" | "tx" | "sim" | "info" | "warn";
 export interface HmLogLine {
   id: number;
@@ -119,19 +119,6 @@ export function decodeHm(t: HmTelemetry) {
 }
 export type HmDecoded = ReturnType<typeof decodeHm>;
 
-// Web Serial: tipe minimal (lib DOM TypeScript belum memuatnya)
-interface SerialPortLike {
-  open(o: { baudRate: number }): Promise<void>;
-  close(): Promise<void>;
-  readable: ReadableStream<Uint8Array> | null;
-  writable: WritableStream<Uint8Array> | null;
-}
-interface SerialApi {
-  requestPort(): Promise<SerialPortLike>;
-}
-export const serialApi = (): SerialApi | null =>
-  typeof navigator !== "undefined" ? ((navigator as unknown as { serial?: SerialApi }).serial ?? null) : null;
-
 /** Pengirim ke robot lewat server. Kembalikan null kalau terkirim, atau alasan gagal. */
 export type RobotSender = (line: string) => string | null;
 
@@ -159,13 +146,6 @@ export class HmEngine {
   // telemetri
   private telCount = 0;
   private telWinStart = 0;
-
-  // USB
-  private port: SerialPortLike | null = null;
-  private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
-  private reader: ReadableStreamDefaultReader<string> | null = null;
-  usbOpen = false;
-  usbBusy = false;
 
   private tuneTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -205,9 +185,8 @@ export class HmEngine {
     this.bump();
   }
 
-  /** Data live dari robot asli (USB atau telemetri Master Board). */
+  /** Data live dari robot asli (telemetri Master Board). */
   get live(): boolean {
-    if (this.source === "usb") return this.usbOpen;
     if (this.source === "robot") return now() - this.st.lastTelMs < TELEMETRY_STALE_MS;
     return false;
   }
@@ -258,8 +237,6 @@ export class HmEngine {
 
   setSource(src: HmSource) {
     if (src === this.source) return;
-    const prev = this.source;
-    if (prev === "usb" && this.usbOpen) void this.disconnectUsb(false);
     this.tok++;
     this.loopMode = "IDLE";
     this.rec.stepped = false;
@@ -291,18 +268,7 @@ export class HmEngine {
     this.applyCfgFromLine(lc);
 
     const quiet = clean.startsWith("tel_");
-    if (this.source === "usb") {
-      if (!this.usbOpen || !this.writer) {
-        if (echo) this.logLine(`⚠ USB belum tersambung, "${clean}" tidak terkirim.`, "warn");
-        return;
-      }
-      try {
-        await this.writer.write(new TextEncoder().encode(clean + "\n"));
-        if (echo && !quiet) this.logLine(`TX > ${clean}`, "tx");
-      } catch (err) {
-        this.logLine(`[ERROR TX] ${(err as Error).message}`, "warn");
-      }
-    } else if (this.source === "robot") {
+    if (this.source === "robot") {
       if (lc === "tel_on" || lc === "tel_off") return; // aliran telemetri radio selalu aktif
       const why = this.robotSend ? this.robotSend(clean) : "tidak ada robot";
       if (why) this.logLine(`⚠ "${clean}" tidak terkirim: ${why}`, "warn");
@@ -370,14 +336,14 @@ export class HmEngine {
       this.st.ch = solveWholeBodyIKToAngles(this.cfg, this.ref, this.st.pose, false);
     }
     if (!cmd || this.source === "sim") return;
-    this.throttled(key, `${cmd} ${value.toFixed(decimals)}`, this.source === "usb" ? 75 : 150);
+    this.throttled(key, `${cmd} ${value.toFixed(decimals)}`, 150);
   }
 
   /** Slider servo manual "CH SUDUT". */
   setServo(ch: number, deg: number) {
     this.st.ch[ch] = deg;
     if (this.source === "sim") return;
-    this.throttled(`ch_${ch}`, `${ch} ${Math.round(deg)}`, this.source === "usb" ? 55 : 120);
+    this.throttled(`ch_${ch}`, `${ch} ${Math.round(deg)}`, 120);
   }
 
   setDisturb(p: number, r: number, y: number) {
@@ -407,10 +373,7 @@ export class HmEngine {
     this.tier3Busy = false;
     this.tok++;
     if (enable) {
-      if (stopRobotFirst && this.source !== "sim") {
-        void this.send("stop", false);
-        if (this.source === "usb") setTimeout(() => void this.send("tel_on", false), 150);
-      }
+      if (stopRobotFirst && this.source !== "sim") void this.send("stop", false);
       this.logLine(
         ">> [MODE HIL] IMU BNO055 robot sekarang menggerakkan simulasi ideal. Miringkan robot ke kiri/kanan atau depan/belakang.",
         "info",
@@ -503,49 +466,6 @@ export class HmEngine {
     }
   }
 
-  /** @TEL,c1..c13,pitch,roll,pitchRate,rollRate,pelX,pelY,pelZ,footLx,footLz,footRx,footRz[,footLy,footRy,yaw,yawRate,qw,qx,qy,qz] */
-  private parseTel(line: string) {
-    const parts = line.split(",");
-    if (parts.length < 25) return;
-    const st = this.st;
-    const f = (i: number) => parseFloat(parts[i]) || 0;
-    st.imuPitch = f(14);
-    st.imuRoll = f(15);
-    st.pitchRate = f(16);
-    st.rollRate = f(17);
-    if (parts.length >= 29) {
-      st.imuYaw = f(27);
-      st.yawRate = f(28);
-    }
-    if (parts.length >= 33) {
-      let qw = parseFloat(parts[29]);
-      if (Number.isNaN(qw)) qw = 1;
-      const qx = f(30), qy = f(31), qz = f(32);
-      const n = Math.hypot(qw, qx, qy, qz) || 1;
-      st.quat = [qw / n, qx / n, qy / n, qz / n];
-    }
-    if (!st.hil) {
-      for (let ch = 1; ch <= 13; ch++) {
-        const v = parseFloat(parts[ch]);
-        if (!Number.isNaN(v)) st.ch[ch] = v;
-      }
-      st.pose.pelvisX = f(18);
-      st.pose.pelvisY = f(19);
-      st.pose.pelvisZ = f(20);
-      st.pose.footL.x = f(21);
-      st.pose.footL.z = f(22);
-      st.pose.footR.x = f(23);
-      st.pose.footR.z = f(24);
-      if (parts.length >= 27) {
-        st.pose.footL.y = f(25);
-        st.pose.footR.y = f(26);
-      }
-    }
-    const t = now();
-    st.lastTelMs = t;
-    this.countTel(t);
-  }
-
   private parseCfg(line: string) {
     const p = line.split(",");
     if (p.length < 33) return;
@@ -595,14 +515,11 @@ export class HmEngine {
     this.bump();
   }
 
-  /** Satu baris teks dari robot (USB atau log radio). */
+  /** Satu baris teks dari robot (log radio lewat Master Board). */
   private processLine(raw: string, affectState: boolean) {
     const line = raw.trim();
     if (!line) return;
-    if (line.startsWith("@TEL,")) {
-      if (affectState) this.parseTel(line);
-      return;
-    }
+    if (line.startsWith("@TEL,")) return; // telemetri datang sebagai field `hm`, bukan teks
     if (line.startsWith("@CFG,")) {
       if (affectState) this.parseCfg(line);
       return;
@@ -628,113 +545,6 @@ export class HmEngine {
       }
     }
     this.logLine(line, "rx");
-  }
-
-  // ----------------------------------------------------------------- USB
-  async connectUsb(): Promise<boolean> {
-    const api = serialApi();
-    if (!api) {
-      this.logLine(
-        "[USB] Browser ini tidak mendukung Web Serial. Pakai Chrome / Edge di komputer (halaman https atau localhost).",
-        "warn",
-      );
-      return false;
-    }
-    if (this.usbOpen || this.usbBusy) return this.usbOpen;
-    this.usbBusy = true;
-    this.bump();
-    try {
-      const port = await api.requestPort();
-      await port.open({ baudRate: 115200 });
-      if (!port.writable || !port.readable) throw new Error("port tidak bisa dibaca/ditulis");
-      this.port = port;
-      this.writer = port.writable.getWriter();
-      this.setSource("usb");
-      this.usbOpen = true;
-      this.st.modeLabel = "LIVE USB TERHUBUNG";
-      this.logLine("[USB] Port 115200 baud terbuka. Mengaktifkan telemetri @TEL 25 Hz…", "info");
-      if (this.robotId) setUsbLink(this.robotId, true);
-      // ESP32 bisa auto-reset saat port dibuka: kirim tel_on dua kali
-      setTimeout(() => this.usbOpen && void this.send("tel_on", false), 250);
-      setTimeout(() => this.usbOpen && void this.send("tel_on", false), 1600);
-
-      const decoder = new TextDecoderStream();
-      const closed = port.readable.pipeTo(decoder.writable as unknown as WritableStream<Uint8Array>);
-      closed.catch(() => {});
-      this.reader = decoder.readable.getReader();
-      void this.readLoop();
-      return true;
-    } catch (err) {
-      const msg = (err as Error).message || String(err);
-      if (!/No port selected|cancel/i.test(msg)) {
-        this.logLine(`[USB] Gagal membuka port: ${msg}. Tutup Serial Monitor Arduino IDE lebih dulu.`, "warn");
-      }
-      return false;
-    } finally {
-      this.usbBusy = false;
-      this.bump();
-    }
-  }
-
-  private async readLoop() {
-    let buf = "";
-    try {
-      while (this.reader) {
-        const { value, done } = await this.reader.read();
-        if (done) break;
-        if (!value) continue;
-        buf += value;
-        let i: number;
-        while ((i = buf.indexOf("\n")) >= 0) {
-          const one = buf.slice(0, i);
-          buf = buf.slice(i + 1);
-          this.processLine(one, true);
-        }
-        if (buf.length > 4096) buf = buf.slice(-1024);
-      }
-    } catch (err) {
-      this.logLine(`[USB] Pembacaan berhenti: ${(err as Error).message}`, "warn");
-    } finally {
-      await this.disconnectUsb(true);
-    }
-  }
-
-  async disconnectUsb(alreadyClosed = false) {
-    if (!this.usbOpen && !this.port) return;
-    this.usbOpen = false;
-    try {
-      if (!alreadyClosed && this.writer) await this.writer.write(new TextEncoder().encode("tel_off\n"));
-    } catch {
-      /* port sudah lepas */
-    }
-    try {
-      if (this.reader) {
-        await this.reader.cancel();
-        this.reader.releaseLock();
-      }
-    } catch {
-      /* abaikan */
-    }
-    try {
-      this.writer?.releaseLock();
-    } catch {
-      /* abaikan */
-    }
-    try {
-      await this.port?.close();
-    } catch {
-      /* abaikan */
-    }
-    this.reader = null;
-    this.writer = null;
-    this.port = null;
-    if (this.robotId) setUsbLink(this.robotId, false);
-    this.logLine("[USB] Port dilepas. Arduino IDE bisa dipakai upload lagi.", "info");
-    if (this.source === "usb") {
-      this.source = "sim";
-      this.st.modeLabel = "SIMULASI (HOME)";
-    }
-    this.bump();
   }
 
   // ===================================================== engine lokal (sim)
@@ -1072,9 +882,9 @@ export class HmEngine {
       if (cmd.startsWith("inv_")) {
         this.logLine(`>> [SIM] Arah dibalik: stepPitchDir=${cfg.stepPitchDir}, stepRollDir=${cfg.stepRollDir}, hipRollDirL=${cfg.hipRollDirL}, hipRollDirR=${cfg.hipRollDirR}, rollDir=${cfg.rollDir}`, "sim");
       } else if (cmd === "imu_scan") {
-        this.logLine(">> [SIM] Scan I2C membaca kabel BNO055 di robot asli. Pilih sumber Alat atau USB untuk mencoba.", "sim");
+        this.logLine(">> [SIM] Scan I2C membaca kabel BNO055 di robot asli. Pilih sumber Alat untuk mencoba.", "sim");
       } else if (cmd === "status" || cmd === "help" || cmd === "radio" || cmd === "tel_cfg") {
-        this.logLine(`>> [SIM] "${cmd}" hanya dijawab robot asli. Pilih sumber Alat atau USB.`, "sim");
+        this.logLine(`>> [SIM] "${cmd}" hanya dijawab robot asli. Pilih sumber Alat.`, "sim");
       }
       return;
     }

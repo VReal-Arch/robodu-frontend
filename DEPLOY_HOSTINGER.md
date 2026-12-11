@@ -181,3 +181,10 @@ diupload ke `public_html` (file `public/.htaccess` ikut ter-copy). Mode ini
     firmware lama, jadi humanoid belum bisa dikendalikan lewat ESP-NOW. Flash
     `Firmware_masterboard/robodu-master-homing/robodu-master-FIX` sekali lewat USB.
   - Backend dan firmware tidak berubah.
+- **11 Desember 2026 — humanoid tanpa USB:**
+  - Sumber **USB** (Web Serial) dihapus dari halaman humanoid, termasuk tab USB, tombol
+    "Hubungkan USB", dan notifikasi "· USB". Humanoid sekarang sama seperti trainer kit
+    lain: **Alat** (lewat Master Board + ESP-NOW) atau **Simulasi**.
+  - Layar tunggu "slave belum terdengar" menyebut brownout (LED ESP32 padam-nyala).
+  - Backend dan Master Board tidak berubah. Firmware humanoid perlu di-flash ulang
+    (brownout detector mati + CPU 80 MHz saat radio menyala).

@@ -25,8 +25,6 @@ const tracks = new Map<RobotId, Track>();
 let pendingUp: RobotId[] = [];
 let pendingDown: RobotId[] = [];
 let batchTimer: ReturnType<typeof setTimeout> | null = null;
-/** Robot yang tersambung lewat USB (Web Serial), di luar Master Board. */
-const usb = new Set<RobotId>();
 
 function track(id: RobotId): Track {
   let t = tracks.get(id);
@@ -57,7 +55,7 @@ export function onOffline(id: RobotId) {
 
 /** Apakah kit ini sedang dianggap tersambung (untuk UI lain). */
 export function isLinked(id: RobotId): boolean {
-  return !!tracks.get(id)?.up || usb.has(id);
+  return !!tracks.get(id)?.up;
 }
 
 export function tick(now = Date.now()) {
@@ -114,12 +112,3 @@ function flush() {
   if (downHum.length) toast({ kind: "warn", title: "Robot terputus", body: names(downHum), key: "down-hum", ttl: 7000 });
 }
 
-/** Humanoid tersambung / terputus lewat kabel USB (Web Serial). */
-export function setUsbLink(id: RobotId, on: boolean) {
-  if (on === usb.has(id)) return;
-  if (on) usb.add(id);
-  else usb.delete(id);
-  const name = displayName(getRobot(id)) + " · USB";
-  if (on) toast({ kind: "ok", title: "Robot tersambung", body: name, key: "usb-" + id });
-  else toast({ kind: "warn", title: "Robot terputus", body: name, key: "usb-" + id, ttl: 7000 });
-}

@@ -27,9 +27,9 @@ function waitText(why: HmWaitWhy | "server", id: string): string {
     case "master":
       return `Master Board belum mengirim data untuk ${id}. Pastikan Master Board menyala dan tersambung WiFi.`;
     case "master_lama":
-      return "Master Board online, tapi firmware-nya versi lama (sebelum 7 Des 2026) yang belum meneruskan humanoid. Flash ulang Master Board dengan robodu-master-FIX sekali lewat USB; setelah itu humanoid cukup lewat ESP-NOW.";
+      return "Master Board online, tapi firmware-nya versi lama (sebelum 7 Des 2026) yang belum meneruskan humanoid. Flash ulang Master Board dengan robodu-master-FIX; setelah itu humanoid tersambung lewat ESP-NOW.";
     case "slave":
-      return `Master Board siap, tapi slave humanoid belum terdengar lewat ESP-NOW. Nyalakan robot dan pastikan ID-nya ${id} (sama dengan slot di Master Board).`;
+      return `Master Board siap, tapi slave humanoid belum terdengar lewat ESP-NOW. Nyalakan robot dan pastikan ID-nya ${id} (sama dengan slot di Master Board). Kalau LED biru ESP32 robot padam-nyala terus, ESP32 restart karena tegangannya turun (brownout): cek jalur daya ESP32.`;
     case "slave_lama":
       return "Slave humanoid terdengar, tapi belum mengirim data 3D. Flash slave humanoid dengan robodu_slave_humanoid terbaru.";
     default:
@@ -47,9 +47,9 @@ const hexToRgb = (s: string): [number, number, number] | null => {
 
 /**
  * Kembaran 3D URDF, satu robot sesuai sumber perintah:
- * Simulasi = model ideal (kuning), Alat / USB (real-time) = model aktual dari IMU & servo robot (teal).
+ * Simulasi = model ideal (kuning), Alat (real-time) = model aktual dari IMU & servo robot (teal).
  */
-export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void; onUseUsb: () => void }) {
+export default function UrdfStage({ onUseSim }: { onUseSim: () => void }) {
   useHmVersion();
   const stageRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -167,7 +167,7 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
       const frame = computeFrame(hm, pack.joints, o.view, { flipActualRoll: o.flipRoll, worldWalk: o.worldWalk });
       r.draw(frame, c, ms / 1000, o.highlight, bg);
 
-      // IMU: robot asli di Alat/USB, slider dorongan di Simulasi
+      // IMU: robot asli di Alat, slider dorongan di Simulasi
       const st = hm.st, live = hm.live, sim = o.view === "ideal";
       const imuP = sim ? st.simDisturbPitch : st.imuPitch;
       const imuR = sim ? st.simDisturbRoll : st.imuRoll;
@@ -182,7 +182,7 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
         set("mPR", `P ${sgn(m.pitchDeg)}°  R ${sgn(m.rollDeg)}°`);
         set("mSub", `CoM ${st.pose.pelvisX.toFixed(1)}, ${st.pose.pelvisY.toFixed(1)}, ${st.pose.pelvisZ.toFixed(1)} mm`);
       } else {
-        set("mTitle", hm.source === "usb" ? "Aktual · IMU robot (USB)" : "Aktual · IMU robot");
+        set("mTitle", "Aktual · IMU robot");
         set("mPR", `P ${sgn(imuP)}°  R ${sgn(imuR)}°  Y ${sgn(imuY)}°`);
         set("mSub", `q ${imuQ[0].toFixed(2)} ${sgn(imuQ[1], 2)} ${sgn(imuQ[2], 2)} ${sgn(imuQ[3], 2)}`);
       }
@@ -190,7 +190,7 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
       const planted = sim ? st.plantedIdeal : st.plantedActual;
       set("plant", planted === "L" ? "Tumpuan: kaki kiri" : planted === "R" ? "Tumpuan: kaki kanan" : "Tumpuan: kedua kaki");
       set("mode", st.modeLabel);
-      set("hz", live ? `${hm.source === "usb" ? "USB" : "Radio"} ${st.telHz} Hz` : hm.source === "sim" ? "Sim 60 Hz" : "—");
+      set("hz", live ? `Radio ${st.telHz} Hz` : hm.source === "sim" ? "Sim 60 Hz" : "—");
       set("wait", st.imuWaitText);
       const bar = H.waitBar;
       if (bar) bar.style.transform = `scaleX(${clamp(st.imuWaitProgress, 0, 1)})`;
@@ -300,7 +300,6 @@ export default function UrdfStage({ onUseSim, onUseUsb }: { onUseSim: () => void
           <span>{waitText(wsConnected ? waitWhy : "server", hm.robotId ?? "humanoid")}</span>
           <div className="hm-wait-actions">
             <button className="btn btn-sm btn-sig" onClick={onUseSim}>Pakai simulasi</button>
-            <button className="btn btn-sm btn-ink-line" onClick={onUseUsb}>Hubungkan USB</button>
           </div>
         </div>
       )}

@@ -4,7 +4,7 @@ import type { HmFrame } from "./urdf";
 // tanpa menghitung FK dua kali.
 export interface FrameInfo {
   frame: HmFrame;
-  /** IMU: robot asli (Alat / USB) atau slider dorongan (Simulasi), derajat */
+  /** IMU: robot asli (Alat) atau slider dorongan (Simulasi), derajat */
   imuP: number;
   imuR: number;
   imuY: number;
